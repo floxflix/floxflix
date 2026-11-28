@@ -263,3 +263,62 @@ func TestLoad_RefreshTTLMustExceedAccess(t *testing.T) {
 		t.Errorf("error %q does not explain the refresh/access TTL relation", err)
 	}
 }
+
+func TestLoad_DatabaseDefaultsToSQLite(t *testing.T) {
+	t.Setenv("JWT_SECRET_KEY", testJWTSecret)
+	t.Setenv("DB_ENGINE", "")
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("SQLITE_PATH", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.DBEngine != "sqlite" {
+		t.Errorf("DBEngine = %q, want sqlite", cfg.DBEngine)
+	}
+	if cfg.SQLitePath != "./data/floxflix.db" {
+		t.Errorf("SQLitePath = %q, want ./data/floxflix.db", cfg.SQLitePath)
+	}
+}
+
+func TestLoad_DatabaseAutoSelectsPostgresWhenURLSet(t *testing.T) {
+	t.Setenv("JWT_SECRET_KEY", testJWTSecret)
+	t.Setenv("DB_ENGINE", "")
+	t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/floxflix")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.DBEngine != "postgres" {
+		t.Errorf("DBEngine = %q, want postgres", cfg.DBEngine)
+	}
+}
+
+func TestLoad_DatabasePostgresRequiresURL(t *testing.T) {
+	t.Setenv("JWT_SECRET_KEY", testJWTSecret)
+	t.Setenv("DB_ENGINE", "postgres")
+	t.Setenv("DATABASE_URL", "")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("Load() error = nil, want error when DB_ENGINE=postgres without DATABASE_URL")
+	}
+	if !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Errorf("error %q does not mention DATABASE_URL", err)
+	}
+}
+
+func TestLoad_DatabaseInvalidEngine(t *testing.T) {
+	t.Setenv("JWT_SECRET_KEY", testJWTSecret)
+	t.Setenv("DB_ENGINE", "mongo")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("Load() error = nil, want error for invalid DB_ENGINE")
+	}
+	if !strings.Contains(err.Error(), "DB_ENGINE") {
+		t.Errorf("error %q does not mention DB_ENGINE", err)
+	}
+}

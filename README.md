@@ -2,7 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Go 1.26](https://img.shields.io/badge/Go-1.26-00add8?logo=go&logoColor=white)](https://go.dev/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-8-47a248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169e1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![SQLite](https://img.shields.io/badge/SQLite-embedded-003b57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-HLS-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ed?logo=docker&logoColor=white)](#running-with-docker)
 [![GHCR](https://img.shields.io/badge/GHCR-floxflix%2Ffloxflix-181717?logo=github&logoColor=white)](https://github.com/floxflix/floxflix/pkgs/container/floxflix)
@@ -24,13 +25,13 @@ Self-hosted video streaming server written in Go. It ingests source video files,
 - HLS streaming endpoint serving `.m3u8`, `.ts`, `.m4s` and `.mp4`, plus a poster/background image endpoint
 - Health, ping and readiness probes
 - Consistent JSON error responses for unknown paths and unsupported methods
-- MongoDB persistence
+- Pluggable SQL persistence: embedded SQLite (zero external services) or PostgreSQL (`pgx/v5`)
 
 ## Tech stack
 
 - Go 1.26
 - [chi](https://github.com/go-chi/chi) router
-- MongoDB (driver v2)
+- PostgreSQL ([pgx/v5](https://github.com/jackc/pgx)) & embedded SQLite ([modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite))
 - [golang-jwt](https://github.com/golang-jwt/jwt) for JWT
 - FFmpeg (system binary, used by the conversion worker)
 - React + Vite + Ant Design UI (bundled from the `web/` submodule)
@@ -40,26 +41,27 @@ Self-hosted video streaming server written in Go. It ingests source video files,
 ```
 cmd/server/          Application entrypoint
 internal/config/     Environment configuration loader
-internal/database/   MongoDB client and index setup
+internal/database/   PostgreSQL & SQLite connection pools, dialects, and embedded SQL migrations
 internal/handlers/   HTTP handlers (auth, users, viewers, videos, genres, cast,
                      health, runtime config, fallback)
 internal/middleware/ JWT auth, refresh and CORS middleware
 internal/models/     Domain models (User, Viewer, CatalogItem, Genre, Cast, ...)
 internal/queue/      FFmpeg conversion queue
+internal/repository/ Domain repositories (user, viewer, token, genre, cast, catalog)
 internal/storage/    Upload folder layout (paths relative to UPLOAD_FOLDER)
 internal/utils/      JSON helpers, password hashing, etc.
 internal/web/        Embedded SPA assets (go:embed) and static-file handler
   dist/                           Committed placeholder; the real build is
                                   baked in by the all-in-one Dockerfile
 web/                 UI git submodule (React + Vite)
-docs/                Design and roadmap notes (adaptive streaming, Telegram ingest,
-                     auth and media access, watch progress, all-in-one image,
-                     embedded database)
+docs/                Design and roadmap notes (relational database design,
+                     adaptive streaming, Telegram ingest, auth and media access,
+                     watch progress, all-in-one image, embedded database)
 .devcontainer/       VS Code dev container (Go, Node, FFmpeg; builds the UI)
 .github/workflows/   GHCR release-images pipeline (runs on v* tags)
 Dockerfile           All-in-one image (UI + API)
 Dockerfile.api       API-only image
-docker-compose.yaml  API + MongoDB for local runs
+docker-compose.yaml  API + PostgreSQL for local runs
 openapi.yml          OpenAPI 3.0 specification
 ```
 
@@ -71,7 +73,9 @@ Configuration is loaded from environment variables. A starting point is provided
 
 | Variable           | Default                                  | Description                                      |
 | ------------------ | ---------------------------------------- | ------------------------------------------------ |
-| `MONGO_URI`        | `mongodb://localhost:27017/floxflix`     | MongoDB connection string. The database name comes from the URI path and is required — a URI without one is rejected at startup. |
+| `DB_ENGINE`        | `sqlite` (or `postgres` if `DATABASE_URL` is set) | Database backend (`sqlite` or `postgres`). |
+| `DATABASE_URL`     | _(unset)_                                | PostgreSQL connection string (required when `DB_ENGINE=postgres`). |
+| `SQLITE_PATH`      | `./data/floxflix.db`                     | Embedded SQLite file path (used when `DB_ENGINE=sqlite`). |
 | `JWT_SECRET_KEY`   | _(required)_                             | Secret used to sign JWTs. No default: the server refuses to start unless it is set and at least 32 bytes long. Generate one with `openssl rand -base64 48`. |
 | `CORS_ORIGIN`      | _(empty)_                                | Allowed CORS origin(s), comma-separated. Empty disables the middleware; the all-in-one image is same-origin so it needs nothing here. |
 | `UPLOAD_FOLDER`    | `./uploads`                              | Directory for uploaded files and HLS output      |
@@ -93,7 +97,7 @@ Configuration is loaded from environment variables. A starting point is provided
 
 ## Running locally
 
-Prerequisites: Go 1.26+, MongoDB, FFmpeg available on `PATH`.
+Prerequisites: Go 1.26+, FFmpeg available on `PATH` (uses embedded SQLite by default; PostgreSQL optional).
 
 ```bash
 cp .env.example .env
@@ -129,7 +133,7 @@ export JWT_SECRET_KEY=$(openssl rand -base64 48)
 docker compose up --build
 ```
 
-Then open <http://localhost:7777>. MongoDB stays a separate service (the compose file starts it), with
+Then open <http://localhost:7777>. PostgreSQL stays a separate service (the compose file starts it), with
 persistent volumes for uploads and database data.
 
 The UI source is a git submodule at `web/`, so clone with `--recursive` (or run
@@ -156,7 +160,7 @@ docker build -t floxflix:api -f Dockerfile.api .
 
 docker run --rm -p 7777:7777 \
   -e JWT_SECRET_KEY="$(openssl rand -base64 48)" \
-  -e MONGO_URI=mongodb://host.docker.internal:27017/floxflix \
+  -e DATABASE_URL=postgres://floxflix:floxflix@host.docker.internal:5432/floxflix?sslmode=disable \
   -v floxflix-uploads:/app/uploads \
   floxflix:all-in-one
 ```
@@ -186,7 +190,7 @@ docker pull ghcr.io/floxflix/floxflix:latest
 
 docker run --rm -p 7777:7777 \
   -e JWT_SECRET_KEY="$(openssl rand -base64 48)" \
-  -e MONGO_URI=mongodb://host.docker.internal:27017/floxflix \
+  -e DATABASE_URL=postgres://floxflix:floxflix@host.docker.internal:5432/floxflix?sslmode=disable \
   -v floxflix-uploads:/app/uploads \
   ghcr.io/floxflix/floxflix:latest
 ```
@@ -280,7 +284,7 @@ sorting the response themselves.
 
 ### Uploads and conversion
 
-There are two ways to get content into the catalog: **upload** the file through the API, or **register** a file that is already inside `UPLOAD_FOLDER`. Either way the files land in a fixed layout, and the paths stored in MongoDB (`file_path`, `bg_image`) are relative to the upload root. After conversion the queue rewrites `file_path` to the generated `.m3u8` playlist:
+There are two ways to get content into the catalog: **upload** the file through the API, or **register** a file that is already inside `UPLOAD_FOLDER`. Either way the files land in a fixed layout, and the paths stored in the database (`file_path`, `bg_image`) are relative to the upload root. After conversion the queue rewrites `file_path` to the generated `.m3u8` playlist:
 
 ```
 <UPLOAD_FOLDER>/

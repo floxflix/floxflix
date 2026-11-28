@@ -2,32 +2,30 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/floxflix/floxflix/internal/config"
-	"github.com/floxflix/floxflix/internal/database"
 	"github.com/floxflix/floxflix/internal/middleware"
 	"github.com/floxflix/floxflix/internal/models"
+	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/utils"
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func RegisterViewerRoutes(r chi.Router, client *mongo.Client, cfg *config.Config) {
+func RegisterViewerRoutes(r chi.Router, viewers repository.ViewerRepository, tokens repository.TokenRepository, cfg *config.Config) {
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.JWTAuth(cfg.JWTSecret, client))
-		r.Get("/v1/api/viewers", handleListViewers(client))
-		r.Get("/v1/api/viewers/{uuid}", handleGetViewer(client))
-		r.Post("/v1/api/viewers", handleCreateViewer(client))
-		r.Put("/v1/api/viewers/{uuid}", handleUpdateViewer(client))
-		r.Delete("/v1/api/viewers/{uuid}", handleDeleteViewer(client))
+		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
+		r.Get("/v1/api/viewers", handleListViewers(viewers))
+		r.Get("/v1/api/viewers/{uuid}", handleGetViewer(viewers))
+		r.Post("/v1/api/viewers", handleCreateViewer(viewers))
+		r.Put("/v1/api/viewers/{uuid}", handleUpdateViewer(viewers))
+		r.Delete("/v1/api/viewers/{uuid}", handleDeleteViewer(viewers))
 	})
 }
 
-func handleListViewers(client *mongo.Client) http.HandlerFunc {
+func handleListViewers(viewersRepo repository.ViewerRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims := middleware.GetClaims(r)
 		if claims == nil {
@@ -35,33 +33,25 @@ func handleListViewers(client *mongo.Client) http.HandlerFunc {
 			return
 		}
 
-		coll := database.Collection(client, "viewers")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		cursor, err := coll.Find(ctx, bson.M{"user_uuid": claims.UserUUID})
+		viewers, err := viewersRepo.ListByUser(ctx, claims.UserUUID)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to fetch viewers")
 			return
 		}
-		defer cursor.Close(ctx)
-
-		var viewers []models.Viewer
-		if err := cursor.All(ctx, &viewers); err != nil {
-			utils.Error(w, http.StatusInternalServerError, "Failed to decode viewers")
-			return
-		}
 
 		responses := make([]models.ViewerResponse, len(viewers))
-		for i, v := range viewers {
-			responses[i] = v.ToResponse()
+		for i := range viewers {
+			responses[i] = viewers[i].ToResponse()
 		}
 
 		utils.Success(w, http.StatusOK, responses)
 	}
 }
 
-func handleGetViewer(client *mongo.Client) http.HandlerFunc {
+func handleGetViewer(viewersRepo repository.ViewerRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims := middleware.GetClaims(r)
 		if claims == nil {
@@ -71,15 +61,10 @@ func handleGetViewer(client *mongo.Client) http.HandlerFunc {
 
 		viewerUUID := chi.URLParam(r, "uuid")
 
-		coll := database.Collection(client, "viewers")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		var viewer models.Viewer
-		err := coll.FindOne(ctx, bson.M{
-			"uuid":      viewerUUID,
-			"user_uuid": claims.UserUUID,
-		}).Decode(&viewer)
+		viewer, err := viewersRepo.GetByIDAndUser(ctx, viewerUUID, claims.UserUUID)
 		if err != nil {
 			utils.Error(w, http.StatusNotFound, "Viewer not found")
 			return
@@ -89,7 +74,7 @@ func handleGetViewer(client *mongo.Client) http.HandlerFunc {
 	}
 }
 
-func handleCreateViewer(client *mongo.Client) http.HandlerFunc {
+func handleCreateViewer(viewersRepo repository.ViewerRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims := middleware.GetClaims(r)
 		if claims == nil {
@@ -119,14 +104,16 @@ func handleCreateViewer(client *mongo.Client) http.HandlerFunc {
 			color = "#1890ff"
 		}
 
-		viewer := models.Viewer{
-			UUID:      uuid.New().String(),
+		viewerID := repository.NewID()
+		viewer := &models.Viewer{
+			ID:        viewerID,
+			UUID:      viewerID,
 			Name:      req.Name,
 			Color:     color,
 			UsePin:    req.UsePin,
 			Status:    req.Status,
 			UserUUID:  claims.UserUUID,
-			CreatedAt: time.Now(),
+			CreatedAt: time.Now().UTC(),
 		}
 
 		if req.UsePin && req.Pin != "" {
@@ -138,24 +125,22 @@ func handleCreateViewer(client *mongo.Client) http.HandlerFunc {
 			viewer.Pin = hashed
 		}
 
-		coll := database.Collection(client, "viewers")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		result, err := coll.InsertOne(ctx, viewer)
-		if err != nil {
+		if err := viewersRepo.Create(ctx, viewer); err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to create viewer")
 			return
 		}
 
 		utils.Success(w, http.StatusCreated, map[string]any{
 			"status": "success",
-			"id":     result.InsertedID,
+			"id":     viewer.ID,
 		})
 	}
 }
 
-func handleUpdateViewer(client *mongo.Client) http.HandlerFunc {
+func handleUpdateViewer(viewersRepo repository.ViewerRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims := middleware.GetClaims(r)
 		if claims == nil {
@@ -165,42 +150,48 @@ func handleUpdateViewer(client *mongo.Client) http.HandlerFunc {
 
 		viewerUUID := chi.URLParam(r, "uuid")
 
-		var updates map[string]any
-		if err := utils.DecodeBody(r, &updates); err != nil {
+		var req struct {
+			Name                  *string `json:"name"`
+			Color                 *string `json:"color"`
+			Pin                   *string `json:"pin"`
+			UsePin                *bool   `json:"use_pin"`
+			Status                *string `json:"status"`
+			MaxMaturityRating     *string `json:"max_maturity_rating"`
+			PreferredAudioLang    *string `json:"preferred_audio_lang"`
+			PreferredSubtitleLang *string `json:"preferred_subtitle_lang"`
+		}
+		if err := utils.DecodeBody(r, &req); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid request body")
 			return
 		}
 
-		if pin, ok := updates["pin"].(string); ok && pin != "" {
-			hashed, err := utils.HashPassword(pin)
+		patch := repository.ViewerPatch{
+			Name:                  req.Name,
+			Color:                 req.Color,
+			UsePin:                req.UsePin,
+			Status:                req.Status,
+			MaxMaturityRating:     req.MaxMaturityRating,
+			PreferredAudioLang:    req.PreferredAudioLang,
+			PreferredSubtitleLang: req.PreferredSubtitleLang,
+		}
+		if req.Pin != nil && *req.Pin != "" {
+			hashed, err := utils.HashPassword(*req.Pin)
 			if err != nil {
 				utils.Error(w, http.StatusInternalServerError, "Failed to hash pin")
 				return
 			}
-			updates["pin"] = hashed
+			patch.PinHash = &hashed
 		}
 
-		updates["updated_at"] = time.Now()
-		delete(updates, "_id")
-		delete(updates, "id")
-		delete(updates, "uuid")
-		delete(updates, "user_uuid")
-
-		coll := database.Collection(client, "viewers")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		result, err := coll.UpdateOne(ctx,
-			bson.M{"uuid": viewerUUID, "user_uuid": claims.UserUUID},
-			bson.M{"$set": updates},
-		)
-		if err != nil {
+		if err := viewersRepo.Update(ctx, viewerUUID, claims.UserUUID, patch); err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Viewer not found")
+				return
+			}
 			utils.Error(w, http.StatusInternalServerError, "Failed to update viewer")
-			return
-		}
-
-		if result.MatchedCount == 0 {
-			utils.Error(w, http.StatusNotFound, "Viewer not found")
 			return
 		}
 
@@ -210,7 +201,7 @@ func handleUpdateViewer(client *mongo.Client) http.HandlerFunc {
 	}
 }
 
-func handleDeleteViewer(client *mongo.Client) http.HandlerFunc {
+func handleDeleteViewer(viewersRepo repository.ViewerRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims := middleware.GetClaims(r)
 		if claims == nil {
@@ -220,21 +211,15 @@ func handleDeleteViewer(client *mongo.Client) http.HandlerFunc {
 
 		viewerUUID := chi.URLParam(r, "uuid")
 
-		coll := database.Collection(client, "viewers")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		result, err := coll.DeleteOne(ctx, bson.M{
-			"uuid":      viewerUUID,
-			"user_uuid": claims.UserUUID,
-		})
-		if err != nil {
+		if err := viewersRepo.Delete(ctx, viewerUUID, claims.UserUUID); err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Viewer not found")
+				return
+			}
 			utils.Error(w, http.StatusInternalServerError, "Failed to delete viewer")
-			return
-		}
-
-		if result.DeletedCount == 0 {
-			utils.Error(w, http.StatusNotFound, "Viewer not found")
 			return
 		}
 

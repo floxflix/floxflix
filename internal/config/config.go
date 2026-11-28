@@ -12,7 +12,13 @@ import (
 const minJWTSecretLen = 32
 
 type Config struct {
-	MongoURI       string
+	// Database configuration.
+	// DBEngine is "postgres" or "sqlite". When DB_ENGINE is unset, it defaults
+	// to "postgres" if DATABASE_URL is set, and "sqlite" otherwise.
+	DBEngine    string
+	DatabaseURL string
+	SQLitePath  string
+
 	JWTSecret      []byte
 	CORSOrigins    []string
 	UploadFolder   string
@@ -53,6 +59,11 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("JWT_SECRET_KEY must be at least %d bytes (got %d); generate one with: openssl rand -base64 48", minJWTSecretLen, len(jwtKey))
 	}
 
+	dbEngine, databaseURL, sqlitePath, err := parseDatabaseEnv()
+	if err != nil {
+		return nil, err
+	}
+
 	cookieSecure := getEnvBool("COOKIE_SECURE", true)
 	cookieSameSite, err := parseSameSite(getEnv("COOKIE_SAMESITE", "lax"))
 	if err != nil {
@@ -79,7 +90,9 @@ func Load() (*Config, error) {
 	}
 
 	return &Config{
-		MongoURI:        getEnv("MONGO_URI", "mongodb://localhost:27017/floxflix"),
+		DBEngine:        dbEngine,
+		DatabaseURL:     databaseURL,
+		SQLitePath:      sqlitePath,
 		JWTSecret:       []byte(jwtKey),
 		CORSOrigins:     splitCSV(getEnv("CORS_ORIGIN", "")),
 		UploadFolder:    getEnv("UPLOAD_FOLDER", "./uploads"),
@@ -100,6 +113,32 @@ func Load() (*Config, error) {
 		UIStreamAPIPrefixAdmin:     getEnv("VITE_STREAMAPI_PREFIX_ADMIN", "/dashboard"),
 		UIDefaultNextEpisodeOffset: getEnv("VITE_DEFAULT_NEXT_EPISODE_OFFSET", "15"),
 	}, nil
+}
+
+func parseDatabaseEnv() (engine, databaseURL, sqlitePath string, err error) {
+	databaseURL = strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	sqlitePath = getEnv("SQLITE_PATH", "./data/floxflix.db")
+	rawEngine := strings.ToLower(strings.TrimSpace(os.Getenv("DB_ENGINE")))
+
+	switch rawEngine {
+	case "":
+		if databaseURL != "" {
+			engine = "postgres"
+		} else {
+			engine = "sqlite"
+		}
+	case "postgres", "postgresql":
+		engine = "postgres"
+		if databaseURL == "" {
+			return "", "", "", fmt.Errorf("DATABASE_URL must be set when DB_ENGINE=postgres")
+		}
+	case "sqlite", "sqlite3":
+		engine = "sqlite"
+	default:
+		return "", "", "", fmt.Errorf("DB_ENGINE must be one of postgres, sqlite (got %q)", rawEngine)
+	}
+
+	return engine, databaseURL, sqlitePath, nil
 }
 
 // splitCSV trims each entry and drops empties, so an unset CORS_ORIGIN

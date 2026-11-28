@@ -2,47 +2,38 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/floxflix/floxflix/internal/config"
-	"github.com/floxflix/floxflix/internal/database"
 	"github.com/floxflix/floxflix/internal/middleware"
 	"github.com/floxflix/floxflix/internal/models"
+	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/utils"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func RegisterCastRoutes(r chi.Router, client *mongo.Client, cfg *config.Config) {
+func RegisterCastRoutes(r chi.Router, cast repository.CastRepository, tokens repository.TokenRepository, cfg *config.Config) {
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.JWTAuth(cfg.JWTSecret, client))
-		r.Get("/v1/api/cast", handleListCast(client))
-		r.Get("/v1/api/cast/{id}", handleGetCast(client))
-		r.Post("/v1/api/cast", handleCreateCast(client))
-		r.Put("/v1/api/cast/{id}", handleUpdateCast(client))
-		r.Delete("/v1/api/cast/{id}", handleDeleteCast(client))
+		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
+		r.Get("/v1/api/cast", handleListCast(cast))
+		r.Get("/v1/api/cast/{id}", handleGetCast(cast))
+		r.Post("/v1/api/cast", handleCreateCast(cast))
+		r.Put("/v1/api/cast/{id}", handleUpdateCast(cast))
+		r.Delete("/v1/api/cast/{id}", handleDeleteCast(cast))
 	})
 }
 
-func handleListCast(client *mongo.Client) http.HandlerFunc {
+func handleListCast(castRepo repository.CastRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		coll := database.Collection(client, "cast")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		cursor, err := coll.Find(ctx, bson.M{})
+		cast, err := castRepo.List(ctx)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to fetch cast")
-			return
-		}
-		defer cursor.Close(ctx)
-
-		var cast []models.Cast
-		if err := cursor.All(ctx, &cast); err != nil {
-			utils.Error(w, http.StatusInternalServerError, "Failed to decode genres")
 			return
 		}
 
@@ -50,33 +41,35 @@ func handleListCast(client *mongo.Client) http.HandlerFunc {
 	}
 }
 
-func handleGetCast(client *mongo.Client) http.HandlerFunc {
+func handleGetCast(castRepo repository.CastRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		objID, err := bson.ObjectIDFromHex(id)
-		if err != nil {
+		if _, err := uuid.Parse(id); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid cast ID")
 			return
 		}
 
-		coll := database.Collection(client, "cast")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		var cast models.Cast
-		if err := coll.FindOne(ctx, bson.M{"_id": objID}).Decode(&cast); err != nil {
-			utils.Error(w, http.StatusNotFound, "Cast not found")
+		member, err := castRepo.GetByID(ctx, id)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Cast not found")
+				return
+			}
+			utils.Error(w, http.StatusInternalServerError, "Failed to fetch cast")
 			return
 		}
 
 		utils.Success(w, http.StatusOK, map[string]any{
 			"status": "success",
-			"genre":  cast.ToResponse(),
+			"genre":  member.ToResponse(),
 		})
 	}
 }
 
-func handleCreateCast(client *mongo.Client) http.HandlerFunc {
+func handleCreateCast(castRepo repository.CastRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Name        string `json:"name"`
@@ -110,25 +103,25 @@ func handleCreateCast(client *mongo.Client) http.HandlerFunc {
 			return
 		}
 
-		castUUID := uuid.New().String()
-		now := time.Now()
+		castID := repository.NewID()
+		now := time.Now().UTC()
 
-		cast := models.Cast{
-			UUID:        castUUID,
+		member := &models.Cast{
+			ID:          castID,
+			UUID:        castID,
 			Name:        req.Name,
 			BirthDate:   req.BirthDate,
 			Nationality: req.Nationality,
 			Gender:      req.Gender,
 			CreatedAt:   now,
+			UpdatedAt:   now,
 		}
 
-		coll := database.Collection(client, "cast")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		result, err := coll.InsertOne(ctx, cast)
-		if err != nil {
-			if mongo.IsDuplicateKeyError(err) {
+		if err := castRepo.Create(ctx, member); err != nil {
+			if errors.Is(err, repository.ErrConflict) {
 				utils.Error(w, http.StatusConflict, "Cast already exists")
 				return
 			}
@@ -138,47 +131,50 @@ func handleCreateCast(client *mongo.Client) http.HandlerFunc {
 
 		utils.Success(w, http.StatusCreated, map[string]any{
 			"status": "success",
-			"id":     result.InsertedID,
+			"id":     member.ID,
 		})
 	}
 }
 
-func handleUpdateCast(client *mongo.Client) http.HandlerFunc {
+func handleUpdateCast(castRepo repository.CastRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		objID, err := bson.ObjectIDFromHex(id)
-		if err != nil {
+		if _, err := uuid.Parse(id); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid cast ID")
 			return
 		}
 
-		var updates map[string]any
-		if err := utils.DecodeBody(r, &updates); err != nil {
+		var req struct {
+			Name        *string `json:"name"`
+			BirthDate   *string `json:"birth_date"`
+			Nationality *string `json:"nationality"`
+			Gender      *string `json:"gender"`
+		}
+		if err := utils.DecodeBody(r, &req); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid request body")
 			return
 		}
 
-		updates["updated_at"] = time.Now()
-		delete(updates, "_id")
-		delete(updates, "id")
-		delete(updates, "uuid")
+		patch := repository.CastPatch{
+			Name:        req.Name,
+			BirthDate:   req.BirthDate,
+			Nationality: req.Nationality,
+			Gender:      req.Gender,
+		}
 
-		coll := database.Collection(client, "cast")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		result, err := coll.UpdateOne(ctx, bson.M{"_id": objID}, bson.M{"$set": updates})
-		if err != nil {
-			if mongo.IsDuplicateKeyError(err) {
+		if err := castRepo.Update(ctx, id, patch); err != nil {
+			if errors.Is(err, repository.ErrConflict) {
 				utils.Error(w, http.StatusConflict, "Cast already exists")
 				return
 			}
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Cast not found")
+				return
+			}
 			utils.Error(w, http.StatusInternalServerError, "Failed to update cast")
-			return
-		}
-
-		if result.MatchedCount == 0 {
-			utils.Error(w, http.StatusNotFound, "Cast not found")
 			return
 		}
 
@@ -188,27 +184,24 @@ func handleUpdateCast(client *mongo.Client) http.HandlerFunc {
 		})
 	}
 }
-func handleDeleteCast(client *mongo.Client) http.HandlerFunc {
+
+func handleDeleteCast(castRepo repository.CastRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		objID, err := bson.ObjectIDFromHex(id)
-		if err != nil {
+		if _, err := uuid.Parse(id); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid cast ID")
 			return
 		}
 
-		coll := database.Collection(client, "cast")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		result, err := coll.DeleteOne(ctx, bson.M{"_id": objID})
-		if err != nil {
+		if err := castRepo.Delete(ctx, id); err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Cast not found")
+				return
+			}
 			utils.Error(w, http.StatusInternalServerError, "Failed to delete cast")
-			return
-		}
-
-		if result.DeletedCount == 0 {
-			utils.Error(w, http.StatusNotFound, "Cast not found")
 			return
 		}
 

@@ -7,6 +7,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-28
+
+MongoDB is replaced with a pluggable SQL persistence layer supporting
+**PostgreSQL** (for external / multi-replica deployments) and **embedded SQLite**
+(for zero-config local and single-node runs). Existing MongoDB databases are not
+read by this version; deployments start on a fresh PostgreSQL or SQLite
+database with automatic embedded SQL migrations.
+
+### Breaking
+
+- **MongoDB removed; replaced by PostgreSQL and embedded SQLite.** `MONGO_URI`
+  is gone. Configure persistence with `DB_ENGINE` (`sqlite` or `postgres`),
+  `DATABASE_URL` (required for `postgres`), and `SQLITE_PATH` (default
+  `./data/floxflix.db`). When `DB_ENGINE` is unset, FloxFlix automatically
+  selects `postgres` if `DATABASE_URL` is set, or embedded `sqlite` otherwise.
+- **Unified UUIDv7 resource IDs.** All models (`users`, `viewers`, `genres`,
+  `cast`, `catalog`) now use a single app-generated UUIDv7 primary key instead
+  of MongoDB 24-character hex `ObjectID`s. User, genre, and cast routes now
+  validate UUID path parameters (`id`), and responses continue emitting the same
+  UUID under both `id` and `uuid` for frontend and bot compatibility.
+- **Docker Compose, Kubernetes manifests, and the dev container switched from
+  MongoDB to `postgres:17-alpine`.** `k8s/secret.yaml` and `k8s/deployment.yaml`
+  now expect `DATABASE_URL` instead of `MONGO_CONNECTION_STRING`.
+- **`CatalogItem.next_episode_time` replaced by
+  `default_next_episode_offset_seconds`** (nullable non-negative integer,
+  seconds before episode end). Per-episode `episodes[].next_episode_time`
+  remains unchanged for exact episode overrides.
+
+### Added
+
+- **Pluggable SQL database & repository layer (`internal/database/` and
+  `internal/repository/`):**
+  - PostgreSQL driver via `jackc/pgx/v5` (`pgxpool`) and pure-Go embedded SQLite
+    via `modernc.org/sqlite` (`WAL`, `foreign_keys=ON`, `busy_timeout=5000`,
+    `CGO_ENABLED=0` multi-arch compatible).
+  - Embedded versioned SQL migrations (`schema_migrations`) for both dialects,
+    normalizing TV show episodes (`episodes`) and many-to-many taxonomy
+    (`catalog_item_genres`, `catalog_item_cast`) with `ON DELETE CASCADE`.
+  - Narrow domain repository interfaces (`UserRepository`, `ViewerRepository`,
+    `TokenRepository`, `GenreRepository`, `CastRepository`, `CatalogRepository`)
+    backed by a shared conformance test suite (`internal/repository/repository_test.go`)
+    and an end-to-end SQLite HTTP integration test (`internal/handlers/integration_test.go`).
+- **Default seed migration (`002_seed_defaults.sql`):** fresh databases are
+  automatically populated once with 18 standard streaming genres and 25 popular
+  cast members (with `birth_date`, `nationality`, and `gender` matching the
+  admin UI).
+- **Show-level next-episode default (`default_next_episode_offset_seconds`):**
+  TV shows can define a default offset in seconds before the end of an episode,
+  forming a 3-tier fallback (`episodes.next_episode_time` →
+  `duration_seconds - default_next_episode_offset_seconds` →
+  `VITE_DEFAULT_NEXT_EPISODE_OFFSET`).
+- **Background token blacklist cleanup:** an hourly goroutine purges expired
+  entries from `token_blacklist` (replacing MongoDB TTL behavior).
+- **Relational schema documentation & visual ERD:**
+  `docs/RELATIONAL_DATABASE_DESIGN.md` and `docs/assets/relational_db_erd.svg`.
+
+### Changed
+
+- User registration and creation insert the user and default viewer inside a
+  single SQL transaction (`CreateWithDefaultViewer`).
+- `genres` now enforces case-insensitive uniqueness (`UNIQUE (LOWER(name))`),
+  fixing the legacy unused `categories` index block.
+- Dev container installs `postgresql-client` (`psql`) and `sqlite`, forwards
+  port `5432`, sets `POSTGRES_TEST_URL` for live PostgreSQL repository tests,
+  and switches the VS Code DB extension to `cweijan.vscode-database-client2`.
+- Updated `openapi.yml`, `README.md`, `.env.example`, issue template, and
+  roadmap docs to reflect PostgreSQL/SQLite persistence and UUID identifiers.
+
+### Fixed
+
+- `GET /v1/api/bot/titles` now returns immediately when `title` is empty instead
+  of falling through into a search query.
+- `POST /v1/api/videos/upload` no longer parses the multipart form twice; the
+  2 MiB poster size limit is checked directly on the uploaded file header.
+
+### Removed
+
+- `go.mongodb.org/mongo-driver/v2` dependency and `internal/database/mongo.go`.
+
+## [1.0.4] - 2026-11-18
+
+### Fixed
+
+- Replaced the `strings.HasPrefix` path guard on `/v1/api/videos/stream/*` and
+  `/v1/api/videos/image/*` with Go's `os.OpenRoot` to prevent path traversal and
+  symlink escapes. ([#6])
+- Improved HLS output compatibility for older Smart TVs. ([#37])
+
+### Changed
+
+- Temporarily removed the non-root `USER` directive from `Dockerfile` and
+  `Dockerfile.api` while volume ownership is finalized.
+
+## [1.0.3] - 2026-11-16
+
 ### Added
 
 - `ACCESS_TOKEN_TTL` and `REFRESH_TOKEN_TTL` make token lifetimes configurable
@@ -215,12 +310,17 @@ migration.
 - `handleAddEpisode` no longer mishandles episodes added to an existing show.
 - `duration_seconds` was declared on the catalog model but never written.
 
-[Unreleased]: https://github.com/elvis-segovia/floxflix/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/elvis-segovia/floxflix/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/elvis-segovia/floxflix/compare/v1.0.4...v2.0.0
+[1.0.4]: https://github.com/elvis-segovia/floxflix/compare/v1.0.3...v1.0.4
+[1.0.3]: https://github.com/elvis-segovia/floxflix/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/elvis-segovia/floxflix/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/elvis-segovia/floxflix/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/elvis-segovia/floxflix/releases/tag/v1.0.0
 [#1]: https://github.com/elvis-segovia/floxflix/issues/1
 [#2]: https://github.com/elvis-segovia/floxflix/issues/2
+[#6]: https://github.com/elvis-segovia/floxflix/issues/6
 [#9]: https://github.com/elvis-segovia/floxflix/issues/9
 [#10]: https://github.com/elvis-segovia/floxflix/issues/10
 [#11]: https://github.com/elvis-segovia/floxflix/issues/11
+[#37]: https://github.com/elvis-segovia/floxflix/issues/37

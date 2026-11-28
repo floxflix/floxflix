@@ -8,7 +8,8 @@ services:
     ports:
       - "7777:7777"
     environment:
-      - MONGO_URI=mongodb://mongo:27017/floxflix
+      - DB_ENGINE=postgres
+      - DATABASE_URL=postgres://${POSTGRES_USER:-floxflix}:${POSTGRES_PASSWORD:-floxflix}@postgres:5432/${POSTGRES_DB:-floxflix}?sslmode=disable
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?set JWT_SECRET_KEY, e.g. export JWT_SECRET_KEY=$(openssl rand -base64 48)}
       - UPLOAD_FOLDER=/app/uploads
       - PORT=7777
@@ -16,7 +17,7 @@ services:
     volumes:
       - uploads:/app/uploads
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
@@ -31,7 +32,8 @@ services:
     ports:
       - "7778:7777"
     environment:
-      - MONGO_URI=mongodb://mongo:27017/floxflix
+      - DB_ENGINE=postgres
+      - DATABASE_URL=postgres://${POSTGRES_USER:-floxflix}:${POSTGRES_PASSWORD:-floxflix}@postgres:5432/${POSTGRES_DB:-floxflix}?sslmode=disable
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?set JWT_SECRET_KEY, e.g. export JWT_SECRET_KEY=$(openssl rand -base64 48)}
       - UPLOAD_FOLDER=/app/uploads
       - PORT=7777
@@ -39,16 +41,20 @@ services:
     volumes:
       - uploads:/app/uploads
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
-  mongo:
-    image: mongo:8.2.7
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-floxflix}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-floxflix}
+      - POSTGRES_DB=${POSTGRES_DB:-floxflix}
     volumes:
-      - ./mongo_data:/data/db
+      - ./postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-floxflix} -d ${POSTGRES_DB:-floxflix}"]
       interval: 10s
       timeout: 5s
       retries: 5

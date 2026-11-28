@@ -2,35 +2,33 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/floxflix/floxflix/internal/config"
-	"github.com/floxflix/floxflix/internal/database"
 	"github.com/floxflix/floxflix/internal/middleware"
 	"github.com/floxflix/floxflix/internal/models"
+	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/utils"
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func RegisterAuthRoutes(r chi.Router, client *mongo.Client, cfg *config.Config) {
-	r.Post("/v1/api/auth/login", handleLogin(client, cfg))
-	r.Post("/v1/api/auth/register", handleRegister(client, cfg))
+func RegisterAuthRoutes(r chi.Router, users repository.UserRepository, tokens repository.TokenRepository, cfg *config.Config) {
+	r.Post("/v1/api/auth/login", handleLogin(users, cfg))
+	r.Post("/v1/api/auth/register", handleRegister(users))
 
-	r.With(middleware.JWTRefresh(cfg.JWTSecret, client)).
-		Post("/v1/api/auth/token/refresh", handleRefreshToken(client, cfg))
+	r.With(middleware.JWTRefresh(cfg.JWTSecret, tokens)).
+		Post("/v1/api/auth/token/refresh", handleRefreshToken(users, cfg))
 
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.JWTAuth(cfg.JWTSecret, client))
-		r.Delete("/v1/api/auth/logout", handleLogout(client, cfg))
-		r.Get("/v1/api/auth/check", handleAuthCheck(client))
+		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
+		r.Delete("/v1/api/auth/logout", handleLogout(tokens, cfg))
+		r.Get("/v1/api/auth/check", handleAuthCheck(users))
 	})
 }
 
-func handleLogin(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
+func handleLogin(users repository.UserRepository, cfg *config.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Username string `json:"username"`
@@ -46,12 +44,10 @@ func handleLogin(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 			return
 		}
 
-		coll := database.Collection(client, "users")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		var user models.User
-		err := coll.FindOne(ctx, bson.M{"username": req.Username}).Decode(&user)
+		user, err := users.GetByUsername(ctx, req.Username)
 		if err != nil {
 			utils.Error(w, http.StatusUnauthorized, "Invalid username or password")
 			return
@@ -63,7 +59,7 @@ func handleLogin(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 		}
 
 		accessToken, err := middleware.GenerateAccessToken(
-			cfg.JWTSecret, user.ID.Hex(), user.Role, user.UUID, user.Privileges, cfg.AccessTokenTTL,
+			cfg.JWTSecret, user.ID, user.Role, user.UUID, user.Privileges, cfg.AccessTokenTTL,
 		)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to generate access token")
@@ -71,7 +67,7 @@ func handleLogin(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 		}
 
 		refreshToken, err := middleware.GenerateRefreshToken(
-			cfg.JWTSecret, user.ID.Hex(), user.UUID, cfg.RefreshTokenTTL,
+			cfg.JWTSecret, user.ID, user.UUID, cfg.RefreshTokenTTL,
 		)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to generate refresh token")
@@ -90,7 +86,7 @@ func handleLogin(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 	}
 }
 
-func handleRegister(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
+func handleRegister(users repository.UserRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Username string `json:"username"`
@@ -119,16 +115,17 @@ func handleRegister(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 			return
 		}
 
-		userUUID := uuid.New().String()
-		now := time.Now()
+		userID := repository.NewID()
+		now := time.Now().UTC()
 
 		role := req.Role
 		if role == "" {
 			role = "user"
 		}
 
-		user := models.User{
-			UUID:       userUUID,
+		user := &models.User{
+			ID:         userID,
+			UUID:       userID,
 			Username:   req.Username,
 			Password:   hashedPassword,
 			Email:      req.Email,
@@ -136,39 +133,37 @@ func handleRegister(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 			Privileges: []string{"read"},
 			CreatedAt:  now,
 		}
-
-		coll := database.Collection(client, "users")
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-
-		count, _ := coll.CountDocuments(ctx, bson.M{
-			"$or": []bson.M{
-				{"username": req.Username},
-				{"email": req.Email},
-			},
-		})
-		if count > 0 {
-			utils.Error(w, http.StatusConflict, "Username or email already exists")
-			return
-		}
-
-		_, err = coll.InsertOne(ctx, user)
-		if err != nil {
-			utils.Error(w, http.StatusInternalServerError, "Failed to create user")
-			return
-		}
-
-		viewer := models.Viewer{
-			UUID:      uuid.New().String(),
+		viewer := &models.Viewer{
+			ID:        repository.NewID(),
 			Name:      req.Username,
 			Color:     "#1890ff",
 			UsePin:    false,
 			Status:    "active",
-			UserUUID:  userUUID,
+			UserUUID:  userID,
 			CreatedAt: now,
 		}
-		viewerColl := database.Collection(client, "viewers")
-		viewerColl.InsertOne(ctx, viewer)
+
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		exists, err := users.ExistsByUsernameOrEmail(ctx, req.Username, req.Email)
+		if err != nil {
+			utils.Error(w, http.StatusInternalServerError, "Failed to check existing user")
+			return
+		}
+		if exists {
+			utils.Error(w, http.StatusConflict, "Username or email already exists")
+			return
+		}
+
+		if err := users.CreateWithDefaultViewer(ctx, user, viewer); err != nil {
+			if errors.Is(err, repository.ErrConflict) {
+				utils.Error(w, http.StatusConflict, "Username or email already exists")
+				return
+			}
+			utils.Error(w, http.StatusInternalServerError, "Failed to create user")
+			return
+		}
 
 		utils.Success(w, http.StatusCreated, map[string]any{
 			"status":  "success",
@@ -177,7 +172,7 @@ func handleRegister(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 	}
 }
 
-func handleRefreshToken(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
+func handleRefreshToken(users repository.UserRepository, cfg *config.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims := middleware.GetClaims(r)
 		if claims == nil {
@@ -185,24 +180,17 @@ func handleRefreshToken(client *mongo.Client, cfg *config.Config) http.HandlerFu
 			return
 		}
 
-		coll := database.Collection(client, "users")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		objID, err := bson.ObjectIDFromHex(claims.UserID)
+		user, err := users.GetByID(ctx, claims.UserID)
 		if err != nil {
-			utils.Error(w, http.StatusUnauthorized, "Invalid user ID in token")
-			return
-		}
-
-		var user models.User
-		if err := coll.FindOne(ctx, bson.M{"_id": objID}).Decode(&user); err != nil {
 			utils.Error(w, http.StatusUnauthorized, "User not found")
 			return
 		}
 
 		accessToken, err := middleware.GenerateAccessToken(
-			cfg.JWTSecret, user.ID.Hex(), user.Role, user.UUID, user.Privileges, cfg.AccessTokenTTL,
+			cfg.JWTSecret, user.ID, user.Role, user.UUID, user.Privileges, cfg.AccessTokenTTL,
 		)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to generate token")
@@ -210,18 +198,13 @@ func handleRefreshToken(client *mongo.Client, cfg *config.Config) http.HandlerFu
 		}
 
 		refreshToken, err := middleware.GenerateRefreshToken(
-			cfg.JWTSecret, user.ID.Hex(), user.UUID, cfg.RefreshTokenTTL,
+			cfg.JWTSecret, user.ID, user.UUID, cfg.RefreshTokenTTL,
 		)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to generate refresh token")
 			return
 		}
 
-		// Reissue both cookies: the refresh cookie's MaxAge restarts, so a
-		// device that keeps using the app slides its session forward instead
-		// of expiring 30 days after the original login. The token presented on
-		// this request is not blacklisted — concurrent tabs would race each
-		// other's refresh, and the app serializes refreshes client-side.
 		setAuthCookies(w, cfg, accessToken, refreshToken)
 
 		utils.Success(w, http.StatusOK, map[string]any{
@@ -232,7 +215,7 @@ func handleRefreshToken(client *mongo.Client, cfg *config.Config) http.HandlerFu
 	}
 }
 
-func handleLogout(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
+func handleLogout(tokens repository.TokenRepository, cfg *config.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims := middleware.GetClaims(r)
 		if claims == nil {
@@ -240,14 +223,13 @@ func handleLogout(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 			return
 		}
 
-		coll := database.Collection(client, "token_blacklist")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		coll.InsertOne(ctx, models.BlacklistedToken{
+		_ = tokens.Blacklist(ctx, models.BlacklistedToken{
 			JTI:       claims.ID,
-			CreatedAt: time.Now(),
-			ExpiresAt: claims.ExpiresAt.Time,
+			CreatedAt: time.Now().UTC(),
+			ExpiresAt: claims.ExpiresAt.Time.UTC(),
 		})
 
 		http.SetCookie(w, newAuthCookie(cfg, "access_token", "", -1))
@@ -260,7 +242,7 @@ func handleLogout(client *mongo.Client, cfg *config.Config) http.HandlerFunc {
 	}
 }
 
-func handleAuthCheck(client *mongo.Client) http.HandlerFunc {
+func handleAuthCheck(users repository.UserRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims := middleware.GetClaims(r)
 		if claims == nil {
@@ -268,18 +250,11 @@ func handleAuthCheck(client *mongo.Client) http.HandlerFunc {
 			return
 		}
 
-		coll := database.Collection(client, "users")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		objID, err := bson.ObjectIDFromHex(claims.UserID)
+		user, err := users.GetByID(ctx, claims.UserID)
 		if err != nil {
-			utils.Error(w, http.StatusUnauthorized, "Invalid user ID")
-			return
-		}
-
-		var user models.User
-		if err := coll.FindOne(ctx, bson.M{"_id": objID}).Decode(&user); err != nil {
 			utils.Error(w, http.StatusNotFound, "User not found")
 			return
 		}

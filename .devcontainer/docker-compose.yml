@@ -9,7 +9,10 @@ services:
       - go-build-cache:/root/.cache/go-build
     command: sleep infinity
     environment:
-      - MONGO_URI=mongodb://mongo:27017/floxflix
+      - DB_ENGINE=sqlite
+      - DATABASE_URL=postgres://floxflix:floxflix@postgres:5432/floxflix?sslmode=disable
+      - POSTGRES_TEST_URL=postgres://floxflix:floxflix@postgres:5432/floxflix?sslmode=disable
+      - SQLITE_PATH=/workspaces/floxflix/data/floxflix.db
       - JWT_SECRET_KEY=dev-only-secret-not-for-production-use-32plus
       - CORS_ORIGIN=http://localhost:5173
       - UPLOAD_FOLDER=/workspaces/floxflix/uploads
@@ -17,21 +20,25 @@ services:
       - SERVE_UI=true
       - UI_DIR=./web/dist
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
 
-  mongo:
-    image: mongo:8.2.7
+  postgres:
+    image: postgres:17-alpine
     restart: unless-stopped
+    environment:
+      - POSTGRES_USER=floxflix
+      - POSTGRES_PASSWORD=floxflix
+      - POSTGRES_DB=floxflix
     volumes:
-      - mongo-data:/data/db
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD-SHELL", "pg_isready -U floxflix -d floxflix"]
       interval: 10s
       timeout: 5s
       retries: 5
 
 volumes:
-  mongo-data:
+  postgres-data:
   go-mod-cache:
   go-build-cache:

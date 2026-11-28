@@ -1,0 +1,501 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1700 1085" width="1700" height="1085" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <rect x="0" y="0" width="1700" height="1085" rx="14" fill="#F8FAFC"/>
+  <rect x="0.5" y="0.5" width="1699" height="1084" rx="14" fill="none" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="40" y="42" font-size="22" font-weight="800" fill="#0F172A">FloxFlix — Relational Database Schema</text>
+  <text x="1660" y="42" font-size="13" font-weight="600" fill="#64748B" text-anchor="end">PostgreSQL (pgx/v5)  •  SQLite (modernc.org/sqlite) Parity</text>
+  <line x1="40" y1="54" x2="1660" y2="54" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Legend -->
+    <rect x="40" y="66" width="12" height="12" rx="3" fill="#1E40AF"/>
+  <text x="58" y="76" font-size="11.5" font-weight="600" fill="#334155">Auth &amp; Profiles</text>
+  <rect x="184.0" y="66" width="12" height="12" rx="3" fill="#065F46"/>
+  <text x="202.0" y="76" font-size="11.5" font-weight="600" fill="#334155">Core Catalog</text>
+  <rect x="306.4" y="66" width="12" height="12" rx="3" fill="#3730A3"/>
+  <text x="324.4" y="76" font-size="11.5" font-weight="600" fill="#334155">Taxonomy (M:N)</text>
+  <rect x="443.2" y="66" width="12" height="12" rx="3" fill="#B45309"/>
+  <text x="461.2" y="76" font-size="11.5" font-weight="600" fill="#334155">Watch Progress (Phase 2)</text>
+  <rect x="652.0" y="66" width="12" height="12" rx="3" fill="#6B21A8"/>
+  <text x="670.0" y="76" font-size="11.5" font-weight="600" fill="#334155">Queue &amp; Ingest (Phase 2)</text>
+  <line x1="1270" y1="72" x2="1302" y2="72" stroke="#475569" stroke-width="2"/>
+  <text x="1310" y="76" font-size="11" fill="#475569">Phase 1 (Core)</text>
+  <line x1="1410" y1="72" x2="1442" y2="72" stroke="#475569" stroke-width="2" stroke-dasharray="5,4"/>
+  <text x="1450" y="76" font-size="11" fill="#475569">Phase 2 (Roadmaps)</text>
+
+  <!-- Relationships -->
+  <g id="connectors">
+        <path d="M 210,378 L 210,435" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="203" y1="388" x2="217" y2="388" stroke="#2563EB" stroke-width="2"/>
+<line x1="210" y1="423" x2="203" y2="435" stroke="#2563EB" stroke-width="1.8"/>
+<line x1="210" y1="423" x2="217" y2="435" stroke="#2563EB" stroke-width="1.8"/>
+<line x1="204" y1="423" x2="216" y2="423" stroke="#2563EB" stroke-width="1.8"/>
+<rect x="222.6" y="396.5" width="98.8" height="17" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+<text x="272" y="408.5" font-size="9.5" font-weight="600" fill="#334155" text-anchor="middle">1 : N  CASCADE</text>
+    <path d="M 210,725 L 210,785" fill="none" stroke="#D97706" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="5,4"/>
+<line x1="203" y1="735" x2="217" y2="735" stroke="#D97706" stroke-width="2"/>
+<line x1="210" y1="773" x2="203" y2="785" stroke="#D97706" stroke-width="1.8"/>
+<line x1="210" y1="773" x2="217" y2="785" stroke="#D97706" stroke-width="1.8"/>
+<line x1="204" y1="773" x2="216" y2="773" stroke="#D97706" stroke-width="1.8"/>
+<rect x="222.6" y="745.0" width="98.8" height="17" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+<text x="272" y="757.0" font-size="9.5" font-weight="600" fill="#334155" text-anchor="middle">1 : N  CASCADE</text>
+    <path d="M 450,505 L 415,505 L 415,860 L 380,860" fill="none" stroke="#D97706" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="5,4"/>
+<line x1="440" y1="498" x2="440" y2="512" stroke="#D97706" stroke-width="2"/>
+<line x1="392" y1="860" x2="380" y2="853" stroke="#D97706" stroke-width="1.8"/>
+<line x1="392" y1="860" x2="380" y2="867" stroke="#D97706" stroke-width="1.8"/>
+<line x1="392" y1="854" x2="392" y2="866" stroke="#D97706" stroke-width="1.8"/>
+<rect x="393.5" y="670" width="43.0" height="17" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+<text x="415" y="682" font-size="9.5" font-weight="600" fill="#334155" text-anchor="middle">1 : N</text>
+    <path d="M 637,532 L 637,610" fill="none" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="630" y1="542" x2="644" y2="542" stroke="#059669" stroke-width="2"/>
+<line x1="637" y1="598" x2="630" y2="610" stroke="#059669" stroke-width="1.8"/>
+<line x1="637" y1="598" x2="644" y2="610" stroke="#059669" stroke-width="1.8"/>
+<line x1="631" y1="598" x2="643" y2="598" stroke="#059669" stroke-width="1.8"/>
+<rect x="654.6" y="561.0" width="98.8" height="17" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+<text x="704" y="573.0" font-size="9.5" font-weight="600" fill="#334155" text-anchor="middle">1 : N  CASCADE</text>
+    <path d="M 825,160 L 900,160" fill="none" stroke="#4F46E5" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="835" y1="153" x2="835" y2="167" stroke="#4F46E5" stroke-width="2"/>
+<line x1="888" y1="160" x2="900" y2="153" stroke="#4F46E5" stroke-width="1.8"/>
+<line x1="888" y1="160" x2="900" y2="167" stroke="#4F46E5" stroke-width="1.8"/>
+<line x1="888" y1="154" x2="888" y2="166" stroke="#4F46E5" stroke-width="1.8"/>
+    <path d="M 1300,175 L 1220,175" fill="none" stroke="#4F46E5" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="1290" y1="168" x2="1290" y2="182" stroke="#4F46E5" stroke-width="2"/>
+<line x1="1232" y1="175" x2="1220" y2="168" stroke="#4F46E5" stroke-width="1.8"/>
+<line x1="1232" y1="175" x2="1220" y2="182" stroke="#4F46E5" stroke-width="1.8"/>
+<line x1="1232" y1="169" x2="1232" y2="181" stroke="#4F46E5" stroke-width="1.8"/>
+    <path d="M 825,310 L 900,310" fill="none" stroke="#4F46E5" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="835" y1="303" x2="835" y2="317" stroke="#4F46E5" stroke-width="2"/>
+<line x1="888" y1="310" x2="900" y2="303" stroke="#4F46E5" stroke-width="1.8"/>
+<line x1="888" y1="310" x2="900" y2="317" stroke="#4F46E5" stroke-width="1.8"/>
+<line x1="888" y1="304" x2="888" y2="316" stroke="#4F46E5" stroke-width="1.8"/>
+    <path d="M 1300,325 L 1220,325" fill="none" stroke="#4F46E5" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="1290" y1="318" x2="1290" y2="332" stroke="#4F46E5" stroke-width="2"/>
+<line x1="1232" y1="325" x2="1220" y2="318" stroke="#4F46E5" stroke-width="1.8"/>
+<line x1="1232" y1="325" x2="1220" y2="332" stroke="#4F46E5" stroke-width="1.8"/>
+<line x1="1232" y1="319" x2="1232" y2="331" stroke="#4F46E5" stroke-width="1.8"/>
+    <path d="M 825,480 L 900,480" fill="none" stroke="#7C3AED" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="5,4"/>
+<line x1="835" y1="473" x2="835" y2="487" stroke="#7C3AED" stroke-width="2"/>
+<line x1="888" y1="480" x2="900" y2="473" stroke="#7C3AED" stroke-width="1.8"/>
+<line x1="888" y1="480" x2="900" y2="487" stroke="#7C3AED" stroke-width="1.8"/>
+<line x1="888" y1="474" x2="888" y2="486" stroke="#7C3AED" stroke-width="1.8"/>
+    <path d="M 825,520 L 862,520 L 862,635 L 1300,635" fill="none" stroke="#7C3AED" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="5,4"/>
+<line x1="835" y1="513" x2="835" y2="527" stroke="#7C3AED" stroke-width="2"/>
+<line x1="1288" y1="635" x2="1300" y2="628" stroke="#7C3AED" stroke-width="1.8"/>
+<line x1="1288" y1="635" x2="1300" y2="642" stroke="#7C3AED" stroke-width="1.8"/>
+<line x1="1288" y1="629" x2="1288" y2="641" stroke="#7C3AED" stroke-width="1.8"/>
+<rect x="1010.6" y="625" width="98.8" height="17" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+<text x="1060" y="637" font-size="9.5" font-weight="600" fill="#334155" text-anchor="middle">1 : N  CASCADE</text>
+  </g>
+
+  <!-- Tables -->
+  <g id="tables">
+        <g id="table-users">
+  <rect x="42" y="113" width="340" height="268" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="40" y="110" width="340" height="268" rx="8" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+  <path d="M 48,110 H 372 Q 380,110 380,118 V 148 H 40 V 118 Q 40,110 48,110 Z" fill="#1E40AF"/>
+  <text x="54" y="134" font-size="14" font-weight="700" fill="#FFFFFF">users</text>
+  <rect x="312" y="120" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="340" y="132.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="50" y="152" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="62.0" y="163" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="108" y="163" font-size="11.5" font-weight="600" fill="#0F172A">id</text>
+  <text x="370" y="163" font-size="10" fill="#64748B" text-anchor="end">UUID</text>
+  <rect x="41" y="170" width="338" height="22" fill="#F8FAFC"/>
+  <rect x="50" y="174" width="24" height="15" rx="3" fill="#E2E8F0"/>
+<text x="62.0" y="185" font-size="9" font-weight="700" fill="#334155" text-anchor="middle">UK</text>
+  <text x="108" y="185" font-size="11.5" font-weight="400" fill="#0F172A">username</text>
+  <text x="370" y="185" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL</text>
+  <rect x="50" y="196" width="24" height="15" rx="3" fill="#E2E8F0"/>
+<text x="62.0" y="207" font-size="9" font-weight="700" fill="#334155" text-anchor="middle">UK</text>
+  <text x="108" y="207" font-size="11.5" font-weight="400" fill="#0F172A">email</text>
+  <text x="370" y="207" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL</text>
+  <rect x="41" y="214" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="229" font-size="11.5" font-weight="400" fill="#0F172A">password_hash</text>
+  <text x="370" y="229" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL</text>
+  <text x="108" y="251" font-size="11.5" font-weight="400" fill="#0F172A">avatar</text>
+  <text x="370" y="251" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="41" y="258" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="273" font-size="11.5" font-weight="400" fill="#0F172A">role</text>
+  <text x="370" y="273" font-size="10" fill="#64748B" text-anchor="end">TEXT DEFAULT &#x27;user&#x27;</text>
+  <text x="108" y="295" font-size="11.5" font-weight="400" fill="#0F172A">privileges</text>
+  <text x="370" y="295" font-size="10" fill="#64748B" text-anchor="end">JSONB</text>
+  <rect x="41" y="302" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="317" font-size="11.5" font-weight="400" fill="#0F172A">profile</text>
+  <text x="370" y="317" font-size="10" fill="#64748B" text-anchor="end">JSONB</text>
+  <text x="108" y="339" font-size="11.5" font-weight="400" fill="#0F172A">token_version</text>
+  <text x="370" y="339" font-size="10" fill="#64748B" text-anchor="end">INT DEFAULT 1</text>
+  <rect x="41" y="346" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="361" font-size="11.5" font-weight="400" fill="#0F172A">created_at / updated_at</text>
+  <text x="370" y="361" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+    <g id="table-viewers">
+  <rect x="42" y="438" width="340" height="290" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="40" y="435" width="340" height="290" rx="8" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+  <path d="M 48,435 H 372 Q 380,435 380,443 V 473 H 40 V 443 Q 40,435 48,435 Z" fill="#1E40AF"/>
+  <text x="54" y="459" font-size="14" font-weight="700" fill="#FFFFFF">viewers</text>
+  <rect x="312" y="445" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="340" y="457.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="50" y="477" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="62.0" y="488" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="108" y="488" font-size="11.5" font-weight="600" fill="#0F172A">id</text>
+  <text x="370" y="488" font-size="10" fill="#64748B" text-anchor="end">UUID</text>
+  <rect x="41" y="495" width="338" height="22" fill="#F8FAFC"/>
+  <rect x="50" y="499" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="62.0" y="510" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="108" y="510" font-size="11.5" font-weight="400" fill="#0F172A">user_id</text>
+  <text x="370" y="510" font-size="10" fill="#64748B" text-anchor="end">UUID → users(id)</text>
+  <text x="108" y="532" font-size="11.5" font-weight="400" fill="#0F172A">name</text>
+  <text x="370" y="532" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL</text>
+  <rect x="41" y="539" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="554" font-size="11.5" font-weight="400" fill="#0F172A">color</text>
+  <text x="370" y="554" font-size="10" fill="#64748B" text-anchor="end">TEXT DEFAULT &#x27;#1890ff&#x27;</text>
+  <text x="108" y="576" font-size="11.5" font-weight="400" fill="#0F172A">pin_hash</text>
+  <text x="370" y="576" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="41" y="583" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="598" font-size="11.5" font-weight="400" fill="#0F172A">use_pin</text>
+  <text x="370" y="598" font-size="10" fill="#64748B" text-anchor="end">BOOLEAN DEFAULT FALSE</text>
+  <text x="108" y="620" font-size="11.5" font-weight="400" fill="#0F172A">status</text>
+  <text x="370" y="620" font-size="10" fill="#64748B" text-anchor="end">TEXT DEFAULT &#x27;active&#x27;</text>
+  <rect x="41" y="627" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="642" font-size="11.5" font-weight="400" fill="#0F172A">max_maturity_rating</text>
+  <text x="370" y="642" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="108" y="664" font-size="11.5" font-weight="400" fill="#0F172A">preferred_audio_lang</text>
+  <text x="370" y="664" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="41" y="671" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="686" font-size="11.5" font-weight="400" fill="#0F172A">preferred_subtitle_lang</text>
+  <text x="370" y="686" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="108" y="708" font-size="11.5" font-weight="400" fill="#0F172A">created_at / updated_at</text>
+  <text x="370" y="708" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+    <g id="table-watch_progress">
+  <rect x="42" y="788" width="340" height="246" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="40" y="785" width="340" height="246" rx="8" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <path d="M 48,785 H 372 Q 380,785 380,793 V 823 H 40 V 793 Q 40,785 48,785 Z" fill="#B45309"/>
+  <text x="54" y="809" font-size="14" font-weight="700" fill="#FFFFFF">watch_progress</text>
+  <rect x="312" y="795" width="56" height="18" rx="9" fill="rgba(255,255,255,0.22)"/>
+  <text x="340" y="807.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">PHASE 2</text>
+  <rect x="50" y="827" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="62.0" y="838" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+<rect x="77" y="827" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="89.0" y="838" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="108" y="838" font-size="11.5" font-weight="600" fill="#0F172A">viewer_id</text>
+  <text x="370" y="838" font-size="10" fill="#64748B" text-anchor="end">UUID → viewers(id)</text>
+  <rect x="41" y="845" width="338" height="22" fill="#F8FAFC"/>
+  <rect x="50" y="849" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="62.0" y="860" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+<rect x="77" y="849" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="89.0" y="860" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="108" y="860" font-size="11.5" font-weight="600" fill="#0F172A">catalog_item_id</text>
+  <text x="370" y="860" font-size="10" fill="#64748B" text-anchor="end">UUID → catalog_items</text>
+  <rect x="50" y="871" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="62.0" y="882" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="108" y="882" font-size="11.5" font-weight="600" fill="#0F172A">season_number</text>
+  <text x="370" y="882" font-size="10" fill="#64748B" text-anchor="end">INT DEFAULT 0</text>
+  <rect x="41" y="889" width="338" height="22" fill="#F8FAFC"/>
+  <rect x="50" y="893" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="62.0" y="904" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="108" y="904" font-size="11.5" font-weight="600" fill="#0F172A">episode_number</text>
+  <text x="370" y="904" font-size="10" fill="#64748B" text-anchor="end">INT DEFAULT 0</text>
+  <text x="108" y="926" font-size="11.5" font-weight="400" fill="#0F172A">position_seconds</text>
+  <text x="370" y="926" font-size="10" fill="#64748B" text-anchor="end">DOUBLE PRECISION</text>
+  <rect x="41" y="933" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="948" font-size="11.5" font-weight="400" fill="#0F172A">duration_seconds</text>
+  <text x="370" y="948" font-size="10" fill="#64748B" text-anchor="end">DOUBLE PRECISION</text>
+  <text x="108" y="970" font-size="11.5" font-weight="400" fill="#0F172A">completed</text>
+  <text x="370" y="970" font-size="10" fill="#64748B" text-anchor="end">BOOLEAN DEFAULT FALSE</text>
+  <rect x="41" y="977" width="338" height="22" fill="#F8FAFC"/>
+  <text x="108" y="992" font-size="11.5" font-weight="400" fill="#0F172A">completed_at</text>
+  <text x="370" y="992" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+  <text x="108" y="1014" font-size="11.5" font-weight="400" fill="#0F172A">updated_at</text>
+  <text x="370" y="1014" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+    <g id="table-catalog_items">
+  <rect x="452" y="113" width="375" height="422" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="450" y="110" width="375" height="422" rx="8" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.5"/>
+  <path d="M 458,110 H 817 Q 825,110 825,118 V 148 H 450 V 118 Q 450,110 458,110 Z" fill="#065F46"/>
+  <text x="464" y="134" font-size="14" font-weight="700" fill="#FFFFFF">catalog_items</text>
+  <rect x="757" y="120" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="785" y="132.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="460" y="152" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="472.0" y="163" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="518" y="163" font-size="11.5" font-weight="600" fill="#0F172A">id</text>
+  <text x="815" y="163" font-size="10" fill="#64748B" text-anchor="end">UUID</text>
+  <rect x="451" y="170" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="185" font-size="11.5" font-weight="400" fill="#0F172A">title</text>
+  <text x="815" y="185" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL (trgm)</text>
+  <text x="518" y="207" font-size="11.5" font-weight="400" fill="#0F172A">type</text>
+  <text x="815" y="207" font-size="10" fill="#64748B" text-anchor="end">TEXT (&#x27;movie&#x27;|&#x27;tvshow&#x27;)</text>
+  <rect x="451" y="214" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="229" font-size="11.5" font-weight="400" fill="#0F172A">release_year</text>
+  <text x="815" y="229" font-size="10" fill="#64748B" text-anchor="end">INT</text>
+  <text x="518" y="251" font-size="11.5" font-weight="400" fill="#0F172A">rating</text>
+  <text x="815" y="251" font-size="10" fill="#64748B" text-anchor="end">DOUBLE PRECISION</text>
+  <rect x="451" y="258" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="273" font-size="11.5" font-weight="400" fill="#0F172A">maturity_rating</text>
+  <text x="815" y="273" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="518" y="295" font-size="11.5" font-weight="400" fill="#0F172A">description</text>
+  <text x="815" y="295" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="451" y="302" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="317" font-size="11.5" font-weight="400" fill="#0F172A">bg_image</text>
+  <text x="815" y="317" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="518" y="339" font-size="11.5" font-weight="400" fill="#0F172A">status</text>
+  <text x="815" y="339" font-size="10" fill="#64748B" text-anchor="end">TEXT (&#x27;In-Progress&#x27;|&#x27;Ready&#x27;|...)</text>
+  <rect x="451" y="346" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="361" font-size="11.5" font-weight="400" fill="#0F172A">file_path</text>
+  <text x="815" y="361" font-size="10" fill="#64748B" text-anchor="end">TEXT (movie)</text>
+  <text x="518" y="383" font-size="11.5" font-weight="400" fill="#0F172A">duration_seconds</text>
+  <text x="815" y="383" font-size="10" fill="#64748B" text-anchor="end">DOUBLE PRECISION</text>
+  <rect x="451" y="390" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="405" font-size="11.5" font-weight="400" fill="#0F172A">skip_intro_display_message</text>
+  <text x="815" y="405" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="518" y="427" font-size="11.5" font-weight="400" fill="#0F172A">intro_start / intro_end</text>
+  <text x="815" y="427" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="451" y="434" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="449" font-size="11.5" font-weight="400" fill="#0F172A">default_next_ep_offset_s</text>
+  <text x="815" y="449" font-size="10" fill="#64748B" text-anchor="end">INT &gt;= 0 (tvshow)</text>
+  <text x="518" y="471" font-size="11.5" font-weight="400" fill="#0F172A">source / source_ref</text>
+  <text x="815" y="471" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="451" y="478" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="493" font-size="11.5" font-weight="400" fill="#0F172A">media_metadata</text>
+  <text x="815" y="493" font-size="10" fill="#64748B" text-anchor="end">JSONB (renditions/tracks)</text>
+  <text x="518" y="515" font-size="11.5" font-weight="400" fill="#0F172A">created_at / updated_at</text>
+  <text x="815" y="515" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+    <g id="table-episodes">
+  <rect x="452" y="613" width="375" height="356" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="450" y="610" width="375" height="356" rx="8" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.5"/>
+  <path d="M 458,610 H 817 Q 825,610 825,618 V 648 H 450 V 618 Q 450,610 458,610 Z" fill="#065F46"/>
+  <text x="464" y="634" font-size="14" font-weight="700" fill="#FFFFFF">episodes</text>
+  <rect x="757" y="620" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="785" y="632.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="460" y="652" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="472.0" y="663" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="518" y="663" font-size="11.5" font-weight="600" fill="#0F172A">id</text>
+  <text x="815" y="663" font-size="10" fill="#64748B" text-anchor="end">UUID</text>
+  <rect x="451" y="670" width="373" height="22" fill="#F8FAFC"/>
+  <rect x="460" y="674" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="472.0" y="685" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+<rect x="487" y="674" width="24" height="15" rx="3" fill="#E2E8F0"/>
+<text x="499.0" y="685" font-size="9" font-weight="700" fill="#334155" text-anchor="middle">UK</text>
+  <text x="518" y="685" font-size="11.5" font-weight="400" fill="#0F172A">catalog_item_id</text>
+  <text x="815" y="685" font-size="10" fill="#64748B" text-anchor="end">UUID → catalog_items</text>
+  <rect x="460" y="696" width="24" height="15" rx="3" fill="#E2E8F0"/>
+<text x="472.0" y="707" font-size="9" font-weight="700" fill="#334155" text-anchor="middle">UK</text>
+  <text x="518" y="707" font-size="11.5" font-weight="400" fill="#0F172A">season_number</text>
+  <text x="815" y="707" font-size="10" fill="#64748B" text-anchor="end">INT &gt; 0</text>
+  <rect x="451" y="714" width="373" height="22" fill="#F8FAFC"/>
+  <rect x="460" y="718" width="24" height="15" rx="3" fill="#E2E8F0"/>
+<text x="472.0" y="729" font-size="9" font-weight="700" fill="#334155" text-anchor="middle">UK</text>
+  <text x="518" y="729" font-size="11.5" font-weight="400" fill="#0F172A">episode_number</text>
+  <text x="815" y="729" font-size="10" fill="#64748B" text-anchor="end">INT &gt; 0</text>
+  <text x="518" y="751" font-size="11.5" font-weight="400" fill="#0F172A">title</text>
+  <text x="815" y="751" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="451" y="758" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="773" font-size="11.5" font-weight="400" fill="#0F172A">duration_seconds</text>
+  <text x="815" y="773" font-size="10" fill="#64748B" text-anchor="end">DOUBLE PRECISION</text>
+  <text x="518" y="795" font-size="11.5" font-weight="400" fill="#0F172A">file_path</text>
+  <text x="815" y="795" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="451" y="802" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="817" font-size="11.5" font-weight="400" fill="#0F172A">thumbnail_path</text>
+  <text x="815" y="817" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="518" y="839" font-size="11.5" font-weight="400" fill="#0F172A">status</text>
+  <text x="815" y="839" font-size="10" fill="#64748B" text-anchor="end">TEXT (&#x27;In-Progress&#x27;|&#x27;Ready&#x27;|...)</text>
+  <rect x="451" y="846" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="861" font-size="11.5" font-weight="400" fill="#0F172A">skip_intro_display_message</text>
+  <text x="815" y="861" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="518" y="883" font-size="11.5" font-weight="400" fill="#0F172A">intro_start / intro_end</text>
+  <text x="815" y="883" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="451" y="890" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="905" font-size="11.5" font-weight="400" fill="#0F172A">next_episode_time</text>
+  <text x="815" y="905" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="518" y="927" font-size="11.5" font-weight="400" fill="#0F172A">media_metadata</text>
+  <text x="815" y="927" font-size="10" fill="#64748B" text-anchor="end">JSONB</text>
+  <rect x="451" y="934" width="373" height="22" fill="#F8FAFC"/>
+  <text x="518" y="949" font-size="11.5" font-weight="400" fill="#0F172A">created_at / updated_at</text>
+  <text x="815" y="949" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+    <g id="table-catalog_item_genres">
+  <rect x="902" y="113" width="320" height="92" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="900" y="110" width="320" height="92" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.5"/>
+  <path d="M 908,110 H 1212 Q 1220,110 1220,118 V 148 H 900 V 118 Q 900,110 908,110 Z" fill="#3730A3"/>
+  <text x="914" y="134" font-size="14" font-weight="700" fill="#FFFFFF">catalog_item_genres</text>
+  <rect x="1152" y="120" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="1180" y="132.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="910" y="152" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="922.0" y="163" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+<rect x="937" y="152" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="949.0" y="163" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="968" y="163" font-size="11.5" font-weight="600" fill="#0F172A">catalog_item_id</text>
+  <text x="1210" y="163" font-size="10" fill="#64748B" text-anchor="end">UUID → catalog_items</text>
+  <rect x="901" y="170" width="318" height="22" fill="#F8FAFC"/>
+  <rect x="910" y="174" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="922.0" y="185" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+<rect x="937" y="174" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="949.0" y="185" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="968" y="185" font-size="11.5" font-weight="600" fill="#0F172A">genre_id</text>
+  <text x="1210" y="185" font-size="10" fill="#64748B" text-anchor="end">UUID → genres(id)</text>
+</g>
+    <g id="table-catalog_item_cast">
+  <rect x="902" y="263" width="320" height="92" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="900" y="260" width="320" height="92" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.5"/>
+  <path d="M 908,260 H 1212 Q 1220,260 1220,268 V 298 H 900 V 268 Q 900,260 908,260 Z" fill="#3730A3"/>
+  <text x="914" y="284" font-size="14" font-weight="700" fill="#FFFFFF">catalog_item_cast</text>
+  <rect x="1152" y="270" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="1180" y="282.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="910" y="302" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="922.0" y="313" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+<rect x="937" y="302" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="949.0" y="313" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="968" y="313" font-size="11.5" font-weight="600" fill="#0F172A">catalog_item_id</text>
+  <text x="1210" y="313" font-size="10" fill="#64748B" text-anchor="end">UUID → catalog_items</text>
+  <rect x="901" y="320" width="318" height="22" fill="#F8FAFC"/>
+  <rect x="910" y="324" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="922.0" y="335" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+<rect x="937" y="324" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="949.0" y="335" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="968" y="335" font-size="11.5" font-weight="600" fill="#0F172A">cast_member_id</text>
+  <text x="1210" y="335" font-size="10" fill="#64748B" text-anchor="end">UUID → cast_members</text>
+</g>
+    <g id="table-ingested_files">
+  <rect x="902" y="418" width="320" height="158" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="900" y="415" width="320" height="158" rx="8" fill="#FFFFFF" stroke="#D8B4FE" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <path d="M 908,415 H 1212 Q 1220,415 1220,423 V 453 H 900 V 423 Q 900,415 908,415 Z" fill="#6B21A8"/>
+  <text x="914" y="439" font-size="14" font-weight="700" fill="#FFFFFF">ingested_files</text>
+  <rect x="1152" y="425" width="56" height="18" rx="9" fill="rgba(255,255,255,0.22)"/>
+  <text x="1180" y="437.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">PHASE 2</text>
+  <rect x="910" y="457" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="922.0" y="468" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="968" y="468" font-size="11.5" font-weight="600" fill="#0F172A">file_unique_id</text>
+  <text x="1210" y="468" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="901" y="475" width="318" height="22" fill="#F8FAFC"/>
+  <rect x="910" y="479" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="922.0" y="490" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="968" y="490" font-size="11.5" font-weight="400" fill="#0F172A">catalog_item_id</text>
+  <text x="1210" y="490" font-size="10" fill="#64748B" text-anchor="end">UUID → catalog_items</text>
+  <text x="968" y="512" font-size="11.5" font-weight="400" fill="#0F172A">season_number</text>
+  <text x="1210" y="512" font-size="10" fill="#64748B" text-anchor="end">INT</text>
+  <rect x="901" y="519" width="318" height="22" fill="#F8FAFC"/>
+  <text x="968" y="534" font-size="11.5" font-weight="400" fill="#0F172A">episode_number</text>
+  <text x="1210" y="534" font-size="10" fill="#64748B" text-anchor="end">INT</text>
+  <text x="968" y="556" font-size="11.5" font-weight="400" fill="#0F172A">ingested_at</text>
+  <text x="1210" y="556" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+    <g id="table-token_blacklist">
+  <rect x="902" y="703" width="320" height="114" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="900" y="700" width="320" height="114" rx="8" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+  <path d="M 908,700 H 1212 Q 1220,700 1220,708 V 738 H 900 V 708 Q 900,700 908,700 Z" fill="#1E40AF"/>
+  <text x="914" y="724" font-size="14" font-weight="700" fill="#FFFFFF">token_blacklist</text>
+  <rect x="1152" y="710" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="1180" y="722.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="910" y="742" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="922.0" y="753" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="968" y="753" font-size="11.5" font-weight="600" fill="#0F172A">jti</text>
+  <text x="1210" y="753" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="901" y="760" width="318" height="22" fill="#F8FAFC"/>
+  <text x="968" y="775" font-size="11.5" font-weight="400" fill="#0F172A">created_at</text>
+  <text x="1210" y="775" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+  <text x="968" y="797" font-size="11.5" font-weight="400" fill="#0F172A">expires_at</text>
+  <text x="1210" y="797" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ (indexed)</text>
+</g>
+    <g id="table-genres">
+  <rect x="1302" y="113" width="360" height="136" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="1300" y="110" width="360" height="136" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.5"/>
+  <path d="M 1308,110 H 1652 Q 1660,110 1660,118 V 148 H 1300 V 118 Q 1300,110 1308,110 Z" fill="#3730A3"/>
+  <text x="1314" y="134" font-size="14" font-weight="700" fill="#FFFFFF">genres</text>
+  <rect x="1592" y="120" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="1620" y="132.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="1310" y="152" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="1322.0" y="163" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="1368" y="163" font-size="11.5" font-weight="600" fill="#0F172A">id</text>
+  <text x="1650" y="163" font-size="10" fill="#64748B" text-anchor="end">UUID</text>
+  <rect x="1301" y="170" width="358" height="22" fill="#F8FAFC"/>
+  <rect x="1310" y="174" width="24" height="15" rx="3" fill="#E2E8F0"/>
+<text x="1322.0" y="185" font-size="9" font-weight="700" fill="#334155" text-anchor="middle">UK</text>
+  <text x="1368" y="185" font-size="11.5" font-weight="400" fill="#0F172A">name</text>
+  <text x="1650" y="185" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL (lower)</text>
+  <text x="1368" y="207" font-size="11.5" font-weight="400" fill="#0F172A">created_at</text>
+  <text x="1650" y="207" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+  <rect x="1301" y="214" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="229" font-size="11.5" font-weight="400" fill="#0F172A">updated_at</text>
+  <text x="1650" y="229" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+    <g id="table-cast_members">
+  <rect x="1302" y="283" width="360" height="180" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="1300" y="280" width="360" height="180" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.5"/>
+  <path d="M 1308,280 H 1652 Q 1660,280 1660,288 V 318 H 1300 V 288 Q 1300,280 1308,280 Z" fill="#3730A3"/>
+  <text x="1314" y="304" font-size="14" font-weight="700" fill="#FFFFFF">cast_members</text>
+  <rect x="1592" y="290" width="56" height="18" rx="9" fill="rgba(255,255,255,0.16)"/>
+  <text x="1620" y="302.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">CORE</text>
+  <rect x="1310" y="322" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="1322.0" y="333" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="1368" y="333" font-size="11.5" font-weight="600" fill="#0F172A">id</text>
+  <text x="1650" y="333" font-size="10" fill="#64748B" text-anchor="end">UUID</text>
+  <rect x="1301" y="340" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="355" font-size="11.5" font-weight="400" fill="#0F172A">name</text>
+  <text x="1650" y="355" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL (lower)</text>
+  <text x="1368" y="377" font-size="11.5" font-weight="400" fill="#0F172A">birth_date</text>
+  <text x="1650" y="377" font-size="10" fill="#64748B" text-anchor="end">DATE</text>
+  <rect x="1301" y="384" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="399" font-size="11.5" font-weight="400" fill="#0F172A">nationality</text>
+  <text x="1650" y="399" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="1368" y="421" font-size="11.5" font-weight="400" fill="#0F172A">gender</text>
+  <text x="1650" y="421" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="1301" y="428" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="443" font-size="11.5" font-weight="400" fill="#0F172A">created_at / updated_at</text>
+  <text x="1650" y="443" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+    <g id="table-conversion_jobs">
+  <rect x="1302" y="543" width="360" height="378" rx="8" fill="#0F172A" opacity="0.07"/>
+  <rect x="1300" y="540" width="360" height="378" rx="8" fill="#FFFFFF" stroke="#D8B4FE" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <path d="M 1308,540 H 1652 Q 1660,540 1660,548 V 578 H 1300 V 548 Q 1300,540 1308,540 Z" fill="#6B21A8"/>
+  <text x="1314" y="564" font-size="14" font-weight="700" fill="#FFFFFF">conversion_jobs</text>
+  <rect x="1592" y="550" width="56" height="18" rx="9" fill="rgba(255,255,255,0.22)"/>
+  <text x="1620" y="562.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">PHASE 2</text>
+  <rect x="1310" y="582" width="24" height="15" rx="3" fill="#FEF08A"/>
+<text x="1322.0" y="593" font-size="9" font-weight="700" fill="#854D0E" text-anchor="middle">PK</text>
+  <text x="1368" y="593" font-size="11.5" font-weight="600" fill="#0F172A">id</text>
+  <text x="1650" y="593" font-size="10" fill="#64748B" text-anchor="end">UUID</text>
+  <rect x="1301" y="600" width="358" height="22" fill="#F8FAFC"/>
+  <rect x="1310" y="604" width="24" height="15" rx="3" fill="#BFDBFE"/>
+<text x="1322.0" y="615" font-size="9" font-weight="700" fill="#1E40AF" text-anchor="middle">FK</text>
+  <text x="1368" y="615" font-size="11.5" font-weight="400" fill="#0F172A">catalog_item_id</text>
+  <text x="1650" y="615" font-size="10" fill="#64748B" text-anchor="end">UUID → catalog_items</text>
+  <text x="1368" y="637" font-size="11.5" font-weight="400" fill="#0F172A">season / episode</text>
+  <text x="1650" y="637" font-size="10" fill="#64748B" text-anchor="end">INT</text>
+  <rect x="1301" y="644" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="659" font-size="11.5" font-weight="400" fill="#0F172A">content_type</text>
+  <text x="1650" y="659" font-size="10" fill="#64748B" text-anchor="end">TEXT (&#x27;movie&#x27;|&#x27;tvshow&#x27;)</text>
+  <text x="1368" y="681" font-size="11.5" font-weight="400" fill="#0F172A">input_path</text>
+  <text x="1650" y="681" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL</text>
+  <rect x="1301" y="688" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="703" font-size="11.5" font-weight="400" fill="#0F172A">output_dir / output_name</text>
+  <text x="1650" y="703" font-size="10" fill="#64748B" text-anchor="end">TEXT NOT NULL</text>
+  <text x="1368" y="725" font-size="11.5" font-weight="400" fill="#0F172A">thumbnail_path</text>
+  <text x="1650" y="725" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <rect x="1301" y="732" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="747" font-size="11.5" font-weight="400" fill="#0F172A">duration_seconds</text>
+  <text x="1650" y="747" font-size="10" fill="#64748B" text-anchor="end">DOUBLE PRECISION</text>
+  <text x="1368" y="769" font-size="11.5" font-weight="400" fill="#0F172A">status</text>
+  <text x="1650" y="769" font-size="10" fill="#64748B" text-anchor="end">TEXT (&#x27;pending&#x27;|&#x27;processing&#x27;|...)</text>
+  <rect x="1301" y="776" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="791" font-size="11.5" font-weight="400" fill="#0F172A">progress_percent</text>
+  <text x="1650" y="791" font-size="10" fill="#64748B" text-anchor="end">DOUBLE PRECISION</text>
+  <text x="1368" y="813" font-size="11.5" font-weight="400" fill="#0F172A">attempts / max_attempts</text>
+  <text x="1650" y="813" font-size="10" fill="#64748B" text-anchor="end">INT</text>
+  <rect x="1301" y="820" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="835" font-size="11.5" font-weight="400" fill="#0F172A">last_error</text>
+  <text x="1650" y="835" font-size="10" fill="#64748B" text-anchor="end">TEXT</text>
+  <text x="1368" y="857" font-size="11.5" font-weight="400" fill="#0F172A">source</text>
+  <text x="1650" y="857" font-size="10" fill="#64748B" text-anchor="end">TEXT (&#x27;http&#x27;|&#x27;telegram&#x27;|&#x27;url&#x27;)</text>
+  <rect x="1301" y="864" width="358" height="22" fill="#F8FAFC"/>
+  <text x="1368" y="879" font-size="11.5" font-weight="400" fill="#0F172A">worker_id / claimed_at</text>
+  <text x="1650" y="879" font-size="10" fill="#64748B" text-anchor="end">TEXT / TIMESTAMPTZ</text>
+  <text x="1368" y="901" font-size="11.5" font-weight="400" fill="#0F172A">queued_at / completed_at</text>
+  <text x="1650" y="901" font-size="10" fill="#64748B" text-anchor="end">TIMESTAMPTZ</text>
+</g>
+  </g>
+
+  <!-- Footer -->
+  <text x="40" y="1067" font-size="11" fill="#64748B">All primary keys are app-generated UUIDv7 • All child foreign keys enforce ON DELETE CASCADE • Media tracks/renditions stored in JSONB</text>
+</svg>

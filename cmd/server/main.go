@@ -14,6 +14,7 @@ import (
 	"github.com/floxflix/floxflix/internal/handlers"
 	"github.com/floxflix/floxflix/internal/middleware"
 	"github.com/floxflix/floxflix/internal/queue"
+	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/web"
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -22,25 +23,52 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+func startTokenCleanup(ctx context.Context, tokens repository.TokenRepository) {
+	ticker := time.NewTicker(time.Hour)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				purgeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				if n, err := tokens.PurgeExpired(purgeCtx, time.Now().UTC()); err != nil {
+					log.Printf("token blacklist cleanup error: %v", err)
+				} else if n > 0 {
+					log.Printf("Purged %d expired blacklisted tokens", n)
+				}
+				cancel()
+			}
+		}
+	}()
+}
+
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("Configuration error: %v", err)
 	}
 
-	db, err := database.Connect(cfg.MongoURI)
+	initCtx, initCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	db, err := database.Open(initCtx, cfg)
+	initCancel()
 	if err != nil {
-		log.Fatalf("Failed to connect to MongoDB: %v", err)
+		log.Fatalf("Failed to initialize %s database: %v", cfg.DBEngine, err)
 	}
 	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		db.Disconnect(ctx)
+		if err := db.Close(); err != nil {
+			log.Printf("Error closing database: %v", err)
+		}
 	}()
 
-	database.EnsureIndexes(db)
+	repos := repository.New(db)
 
-	q := queue.New(db, cfg)
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+	startTokenCleanup(bgCtx, repos.Tokens)
+
+	q := queue.New(repos.Catalog, cfg)
 	q.Start()
 
 	r := chi.NewRouter()
@@ -76,12 +104,12 @@ func main() {
 
 	handlers.RegisterFallback(r, spa)
 	handlers.RegisterHealthRoutes(r, db)
-	handlers.RegisterAuthRoutes(r, db, cfg)
-	handlers.RegisterUserRoutes(r, db, cfg)
-	handlers.RegisterViewerRoutes(r, db, cfg)
-	handlers.RegisterVideoRoutes(r, db, cfg, q)
-	handlers.RegisterGenresRoutes(r, db, cfg)
-	handlers.RegisterCastRoutes(r, db, cfg)
+	handlers.RegisterAuthRoutes(r, repos.Users, repos.Tokens, cfg)
+	handlers.RegisterUserRoutes(r, repos.Users, repos.Tokens, cfg)
+	handlers.RegisterViewerRoutes(r, repos.Viewers, repos.Tokens, cfg)
+	handlers.RegisterVideoRoutes(r, repos.Catalog, repos.Tokens, cfg, q)
+	handlers.RegisterGenresRoutes(r, repos.Genres, repos.Tokens, cfg)
+	handlers.RegisterCastRoutes(r, repos.Cast, repos.Tokens, cfg)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -92,7 +120,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("FloxFlix server (version %s) starting on :%s", version, cfg.Port)
+		log.Printf("FloxFlix server (version %s, db=%s) starting on :%s", version, cfg.DBEngine, cfg.Port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server error: %v", err)
 		}
@@ -103,6 +131,7 @@ func main() {
 	<-quit
 
 	log.Println("Shutting down server...")
+	bgCancel()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {

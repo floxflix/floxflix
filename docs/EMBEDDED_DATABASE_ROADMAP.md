@@ -5,7 +5,9 @@ environment variable, without forking a single handler. This is the prerequisite
 `floxflix:standalone` image in [`ALL_IN_ONE_IMAGE_ROADMAP.md`](ALL_IN_ONE_IMAGE_ROADMAP.md) §9 — the
 persistence layer has to be swappable before a second engine can exist at all.
 
-Status: proposal / not implemented.
+Status: **implemented** — migrated to pluggable SQL persistence (**PostgreSQL + embedded SQLite**, replacing MongoDB). See [`RELATIONAL_DATABASE_DESIGN.md`](RELATIONAL_DATABASE_DESIGN.md) for the implemented schema and `internal/database/` + `internal/repository/` layout.
+
+> **Implementation note:** Rather than maintaining MongoDB + SQLite side by side, FloxFlix replaced MongoDB with **PostgreSQL (`jackc/pgx/v5`)** for multi-node/external deployments and **embedded SQLite (`modernc.org/sqlite`)** as the zero-config default when `DATABASE_URL` is unset (`DB_ENGINE=sqlite|postgres`). Both engines are verified by a shared repository conformance suite (`internal/repository/repository_test.go`).
 
 ---
 
@@ -89,14 +91,13 @@ keeps two adapters honest long term, and today there is no DB-level test at all.
 
 ### Acceptance criteria
 
-- [ ] `DB_ENGINE=mongo` builds and behaves exactly as today; existing tests pass unchanged.
-- [ ] `DB_ENGINE=sqlite go run ./cmd/server` starts, migrates, serves the full API and streams HLS from an
-      empty `./data` directory with no Mongo present.
-- [ ] Conformance suite green against both backends.
-- [ ] `/healthz/ready` reflects the configured backend.
-- [ ] Import/export tool round-trips a real catalog, users, viewers and genres.
-- [ ] No handler imports `go.mongodb.org/mongo-driver` anymore (grep-enforced in CI).
-- [ ] Docs updated; `docker compose` still documents Mongo as the production path.
+- [x] `DB_ENGINE=postgres` connects via `DATABASE_URL`, runs embedded migrations, and replaces MongoDB as the external/production path (`docker-compose.yaml`, `k8s/`, `.devcontainer/`).
+- [x] `DB_ENGINE=sqlite go run ./cmd/server` (default when `DATABASE_URL` is unset) starts, migrates, and serves the full API from an empty `./data` directory with no external DB service.
+- [x] Conformance suite (`internal/repository/repository_test.go`) green on SQLite by default and on PostgreSQL when `POSTGRES_TEST_URL` is set.
+- [x] `/healthz` and `/healthz/ready` reflect the configured SQL backend via `Pinger`.
+- [x] No handler or package imports `go.mongodb.org/mongo-driver` (`mongo-driver` removed from `go.mod`).
+- [x] Docs (`README.md`, `openapi.yml`, `RELATIONAL_DATABASE_DESIGN.md`), Compose, K8s, and devcontainer updated.
+- [ ] Follow-up: `floxflix:standalone` image tag from `ALL_IN_ONE_IMAGE_ROADMAP.md` §9.
 
 ## Alternatives considered
 

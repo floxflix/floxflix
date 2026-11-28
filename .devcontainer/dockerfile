@@ -8,6 +8,8 @@ RUN apk add --no-cache \
     ffmpeg \
     nodejs \
     npm \
+    postgresql-client \
+    sqlite \
     ca-certificates \
     tzdata \
     openssh-client \

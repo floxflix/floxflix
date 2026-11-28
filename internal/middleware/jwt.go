@@ -7,11 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/floxflix/floxflix/internal/database"
+	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/utils"
 	"github.com/golang-jwt/jwt/v5"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
+	"github.com/google/uuid"
 )
 
 type contextKey string
@@ -37,7 +36,7 @@ func GenerateAccessToken(secret []byte, userID, role, userUUID string, privilege
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			ID:        bson.NewObjectID().Hex(),
+			ID:        uuid.NewString(),
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -52,7 +51,7 @@ func GenerateRefreshToken(secret []byte, userID, userUUID string, ttl time.Durat
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			ID:        bson.NewObjectID().Hex(),
+			ID:        uuid.NewString(),
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -76,18 +75,17 @@ func parseToken(secret []byte, tokenString string) (*TokenClaims, error) {
 	return claims, nil
 }
 
-func isTokenBlacklisted(client *mongo.Client, jti string) bool {
-	if client == nil {
+func isTokenBlacklisted(tokens repository.TokenRepository, jti string) bool {
+	if tokens == nil {
 		return false
 	}
-	coll := database.Collection(client, "token_blacklist")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	count, err := coll.CountDocuments(ctx, bson.M{"jti": jti})
-	return err == nil && count > 0
+	revoked, err := tokens.IsBlacklisted(ctx, jti)
+	return err == nil && revoked
 }
 
-func JWTAuth(secret []byte, client *mongo.Client) func(http.Handler) http.Handler {
+func JWTAuth(secret []byte, tokens repository.TokenRepository) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tokenString := extractToken(r, "access_token")
@@ -107,7 +105,7 @@ func JWTAuth(secret []byte, client *mongo.Client) func(http.Handler) http.Handle
 				return
 			}
 
-			if isTokenBlacklisted(client, claims.ID) {
+			if isTokenBlacklisted(tokens, claims.ID) {
 				utils.Error(w, http.StatusUnauthorized, "Token has been revoked")
 				return
 			}
@@ -118,7 +116,7 @@ func JWTAuth(secret []byte, client *mongo.Client) func(http.Handler) http.Handle
 	}
 }
 
-func JWTRefresh(secret []byte, client *mongo.Client) func(http.Handler) http.Handler {
+func JWTRefresh(secret []byte, tokens repository.TokenRepository) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tokenString := extractToken(r, "refresh_token")
@@ -138,7 +136,7 @@ func JWTRefresh(secret []byte, client *mongo.Client) func(http.Handler) http.Han
 				return
 			}
 
-			if isTokenBlacklisted(client, claims.ID) {
+			if isTokenBlacklisted(tokens, claims.ID) {
 				utils.Error(w, http.StatusUnauthorized, "Token has been revoked")
 				return
 			}

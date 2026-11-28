@@ -9,23 +9,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/floxflix/floxflix/internal/config"
-	"github.com/floxflix/floxflix/internal/database"
 	"github.com/floxflix/floxflix/internal/middleware"
 	"github.com/floxflix/floxflix/internal/models"
 	"github.com/floxflix/floxflix/internal/queue"
+	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/storage"
 	"github.com/floxflix/floxflix/internal/utils"
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 var allowedExtensions = map[string]bool{
@@ -156,48 +151,40 @@ func conversionJobs(cfg *config.Config, item models.CatalogItem) ([]queue.Job, e
 	return jobs, nil
 }
 
-func RegisterVideoRoutes(r chi.Router, client *mongo.Client, cfg *config.Config, q *queue.ConversionQueue) {
+func RegisterVideoRoutes(r chi.Router, catalog repository.CatalogRepository, tokens repository.TokenRepository, cfg *config.Config, q *queue.ConversionQueue) {
 	// Public routes
-	r.Get("/v1/api/videos", handleListVideos(client))
-	r.Get("/v1/api/videos/{vtype}/list", handleListVideosByType(client))
-	r.Get("/v1/api/videos/{id}/details", handleGetVideoDetails(client))
-	r.Get("/v1/api/videos/{id}/season/{season}", handleGetVideoBySeason(client))
+	r.Get("/v1/api/videos", handleListVideos(catalog))
+	r.Get("/v1/api/videos/{vtype}/list", handleListVideosByType(catalog))
+	r.Get("/v1/api/videos/{id}/details", handleGetVideoDetails(catalog))
+	r.Get("/v1/api/videos/{id}/season/{season}", handleGetVideoBySeason(catalog))
 	r.Get("/v1/api/videos/image/*", handleBgImage(cfg))
 	r.Get("/v1/api/videos/stream/*", handleStream(cfg))
-	r.Post("/v1/api/bot/videos", handleCreateVideo(client, cfg, q))
-	r.Post("/v1/api/bot/videos/{id}/new-episode", handleCreateEpisode(client, cfg, q))
-	r.Get("/v1/api/bot/titles", handleListVideosByTitle(client))
+	r.Post("/v1/api/bot/videos", handleCreateVideo(catalog, cfg, q))
+	r.Post("/v1/api/bot/videos/{id}/new-episode", handleCreateEpisode(catalog, cfg, q))
+	r.Get("/v1/api/bot/titles", handleListVideosByTitle(catalog))
 
 	// Protected routes
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.JWTAuth(cfg.JWTSecret, client))
-		r.Post("/v1/api/videos", handleCreateVideo(client, cfg, q))
-		r.Post("/v1/api/videos/upload", handleUploadVideo(client, cfg, q))
-		r.Post("/v1/api/videos/{id}/new-episode", handleCreateEpisode(client, cfg, q))
-		r.Put("/v1/api/videos/{id}/new-episode", handleAddEpisode(client, cfg, q))
-		r.Put("/v1/api/videos/{uuid}/season/{season}/episode/{episode}", handleUpdateVideoBySeasonAndEpisode(client))
+		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
+		r.Post("/v1/api/videos", handleCreateVideo(catalog, cfg, q))
+		r.Post("/v1/api/videos/upload", handleUploadVideo(catalog, cfg, q))
+		r.Post("/v1/api/videos/{id}/new-episode", handleCreateEpisode(catalog, cfg, q))
+		r.Put("/v1/api/videos/{id}/new-episode", handleAddEpisode(catalog, cfg, q))
+		r.Put("/v1/api/videos/{uuid}/season/{season}/episode/{episode}", handleUpdateVideoBySeasonAndEpisode(catalog))
 		r.Get("/v1/api/videos/queue/info", handleQueueInfo(q))
 		r.Post("/v1/api/videos/queue/start", handleQueueStart(q))
 		r.Post("/v1/api/videos/queue/cleanup", handleQueueCleanup(q))
 	})
 }
 
-func handleListVideos(client *mongo.Client) http.HandlerFunc {
+func handleListVideos(catalog repository.CatalogRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		cursor, err := coll.Find(ctx, bson.M{})
+		items, err := catalog.List(ctx)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to fetch videos")
-			return
-		}
-		defer cursor.Close(ctx)
-
-		var items []models.CatalogItem
-		if err := cursor.All(ctx, &items); err != nil {
-			utils.Error(w, http.StatusInternalServerError, "Failed to decode videos")
 			return
 		}
 
@@ -205,34 +192,20 @@ func handleListVideos(client *mongo.Client) http.HandlerFunc {
 	}
 }
 
-func handleListVideosByTitle(client *mongo.Client) http.HandlerFunc {
+func handleListVideosByTitle(catalog repository.CatalogRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		title := r.URL.Query().Get("title")
-
 		if title == "" {
 			utils.Error(w, http.StatusNotFound, "Title not found")
+			return
 		}
 
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		cursor, err := coll.Find(ctx, bson.D{
-			{Key: "title", Value: bson.D{
-				{Key: "$regex", Value: title},
-				{Key: "$options", Value: "i"},
-			}},
-		})
-
+		items, err := catalog.SearchByTitle(ctx, title)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to fetch videos")
-			return
-		}
-		defer cursor.Close(ctx)
-
-		var items []models.CatalogItem
-		if err := cursor.All(ctx, &items); err != nil {
-			utils.Error(w, http.StatusInternalServerError, "Failed to decode videos")
 			return
 		}
 
@@ -245,7 +218,7 @@ func handleListVideosByTitle(client *mongo.Client) http.HandlerFunc {
 	}
 }
 
-func handleListVideosByType(client *mongo.Client) http.HandlerFunc {
+func handleListVideosByType(catalog repository.CatalogRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vtype := chi.URLParam(r, "vtype")
 		if vtype != "movie" && vtype != "tvshow" {
@@ -262,34 +235,14 @@ func handleListVideosByType(client *mongo.Client) http.HandlerFunc {
 			perPage = 20
 		}
 
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		filter := bson.M{"type": vtype}
-		total, err := coll.CountDocuments(ctx, filter)
-		if err != nil {
-			utils.Error(w, http.StatusInternalServerError, "Failed to count videos")
-			return
-		}
-
-		skip := int64((page - 1) * perPage)
-		limit := int64(perPage)
-		cursor, err := coll.Find(ctx, filter, options.Find().SetSkip(skip).SetLimit(limit).SetSort(bson.D{{Key: "created_at", Value: -1}}))
+		offset := (page - 1) * perPage
+		items, total, err := catalog.ListByType(ctx, vtype, perPage, offset)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to fetch videos")
 			return
-		}
-		defer cursor.Close(ctx)
-
-		var items []models.CatalogItem
-		if err := cursor.All(ctx, &items); err != nil {
-			utils.Error(w, http.StatusInternalServerError, "Failed to decode videos")
-			return
-		}
-
-		for i := range items {
-			sortSeasons(&items[i])
 		}
 
 		totalPages := (total + int64(perPage) - 1) / int64(perPage)
@@ -307,30 +260,28 @@ func handleListVideosByType(client *mongo.Client) http.HandlerFunc {
 	}
 }
 
-func handleGetVideoDetails(client *mongo.Client) http.HandlerFunc {
+func handleGetVideoDetails(catalog repository.CatalogRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		contentID := chi.URLParam(r, "id")
 
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		var item models.CatalogItem
-		err := coll.FindOne(ctx, bson.M{"uuid": contentID}).Decode(&item)
+		item, err := catalog.GetByID(ctx, contentID)
 		if err != nil {
-			utils.Error(w, http.StatusNotFound, "Content not found")
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Content not found")
+				return
+			}
+			utils.Error(w, http.StatusInternalServerError, "Failed to fetch content")
 			return
-		}
-
-		if item.Type == "tvshow" {
-			sortSeasons(&item)
 		}
 
 		utils.Success(w, http.StatusOK, item)
 	}
 }
 
-func handleGetVideoBySeason(client *mongo.Client) http.HandlerFunc {
+func handleGetVideoBySeason(catalog repository.CatalogRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		contentID := chi.URLParam(r, "id")
 		seasonNum, err := strconv.Atoi(chi.URLParam(r, "season"))
@@ -339,33 +290,25 @@ func handleGetVideoBySeason(client *mongo.Client) http.HandlerFunc {
 			return
 		}
 
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		var item models.CatalogItem
-		if err := coll.FindOne(ctx, bson.M{"uuid": contentID}).Decode(&item); err != nil {
-			utils.Error(w, http.StatusNotFound, "Content not found")
+		episodes, err := catalog.GetSeasonEpisodes(ctx, contentID, seasonNum)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Season not found")
+				return
+			}
+			utils.Error(w, http.StatusInternalServerError, "Failed to fetch season")
 			return
 		}
 
-		sortSeasons(&item)
-
-		for _, s := range item.Seasons {
-			if s.SeasonNumber == seasonNum {
-				utils.Success(w, http.StatusOK, s.Episodes)
-				return
-			}
-		}
-
-		utils.Error(w, http.StatusNotFound, "Season not found")
+		utils.Success(w, http.StatusOK, episodes)
 	}
 }
 
-func handleUpdateVideoBySeasonAndEpisode(client *mongo.Client) http.HandlerFunc {
+func handleUpdateVideoBySeasonAndEpisode(catalog repository.CatalogRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-
 		contentUUID := chi.URLParam(r, "uuid")
 		seasonNumber, err := strconv.Atoi(chi.URLParam(r, "season"))
 		if err != nil {
@@ -385,49 +328,37 @@ func handleUpdateVideoBySeasonAndEpisode(client *mongo.Client) http.HandlerFunc 
 			return
 		}
 
-		set := bson.M{
-			"updated_at": time.Now(),
-		}
-
+		var patch repository.EpisodePatch
 		if updates.Title != "" {
-			set["seasons.$[s].episodes.$[e].title"] = updates.Title
+			v := updates.Title
+			patch.Title = &v
 		}
-
 		if updates.SkipIntroDisplayMessage != "" {
-			set["seasons.$[s].episodes.$[e].skip_intro_display_message"] = updates.SkipIntroDisplayMessage
+			v := updates.SkipIntroDisplayMessage
+			patch.SkipIntroDisplayMessage = &v
 		}
-
 		if updates.IntroStartTime != "" {
-			set["seasons.$[s].episodes.$[e].intro_start_time"] = updates.IntroStartTime
+			v := updates.IntroStartTime
+			patch.IntroStartTime = &v
 		}
-
 		if updates.IntroEndTime != "" {
-			set["seasons.$[s].episodes.$[e].intro_end_time"] = updates.IntroEndTime
+			v := updates.IntroEndTime
+			patch.IntroEndTime = &v
 		}
-
 		if updates.NextEpisodeTime != "" {
-			set["seasons.$[s].episodes.$[e].next_episode_time"] = updates.NextEpisodeTime
+			v := updates.NextEpisodeTime
+			patch.NextEpisodeTime = &v
 		}
 
-		coll := database.Collection(client, "catalog")
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
 
-		result, err := coll.UpdateOne(
-			ctx,
-			bson.M{"uuid": contentUUID},
-			bson.M{"$set": set},
-			options.UpdateOne().SetArrayFilters([]any{
-				bson.M{"s.season_number": seasonNumber},
-				bson.M{"e.episode_number": episodeNumber},
-			}),
-		)
-
-		if err != nil {
+		if err := catalog.UpdateEpisodeMetadata(ctx, contentUUID, seasonNumber, episodeNumber, patch); err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, fmt.Sprintf("Content %s season %v episode %v not found", contentUUID, seasonNumber, episodeNumber))
+				return
+			}
 			utils.Error(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-
-		if result.MatchedCount == 0 {
-			utils.Error(w, http.StatusNotFound, fmt.Sprintf("Content %s season %v episode %v not found", contentUUID, seasonNumber, episodeNumber))
 			return
 		}
 
@@ -501,7 +432,7 @@ func handleBgImage(cfg *config.Config) http.HandlerFunc {
 	}
 }
 
-func handleCreateVideo(client *mongo.Client, cfg *config.Config, q *queue.ConversionQueue) http.HandlerFunc {
+func handleCreateVideo(catalog repository.CatalogRepository, cfg *config.Config, q *queue.ConversionQueue) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var item models.CatalogItem
 		if err := utils.DecodeBody(r, &item); err != nil {
@@ -513,9 +444,15 @@ func handleCreateVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 			utils.Error(w, http.StatusBadRequest, "Title and type are required")
 			return
 		}
+		if item.DefaultNextEpisodeOffsetSeconds != nil && *item.DefaultNextEpisodeOffsetSeconds < 0 {
+			utils.Error(w, http.StatusBadRequest, "default_next_episode_offset_seconds must be non-negative")
+			return
+		}
 
-		now := time.Now()
-		item.UUID = uuid.New().String()
+		now := time.Now().UTC()
+		id := repository.NewID()
+		item.ID = id
+		item.UUID = id
 		item.Status = "In-Progress"
 		item.CreatedAt = now
 		item.UpdatedAt = now
@@ -528,12 +465,10 @@ func handleCreateVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 			return
 		}
 
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		_, err = coll.InsertOne(ctx, item)
-		if err != nil {
+		if err := catalog.Create(ctx, &item); err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to create content")
 			return
 		}
@@ -563,7 +498,7 @@ type episodeRequest struct {
 // handleCreateEpisode is handleCreateVideo for a single episode of an existing
 // show: the file is already in the upload folder, the body names it, and the
 // episode is pushed onto the show before its conversion job is queued.
-func handleCreateEpisode(client *mongo.Client, cfg *config.Config, q *queue.ConversionQueue) http.HandlerFunc {
+func handleCreateEpisode(catalog repository.CatalogRepository, cfg *config.Config, q *queue.ConversionQueue) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		contentUUID := chi.URLParam(r, "id")
 
@@ -584,12 +519,11 @@ func handleCreateEpisode(client *mongo.Client, cfg *config.Config, q *queue.Conv
 			return
 		}
 
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		var item models.CatalogItem
-		if err := coll.FindOne(ctx, bson.M{"uuid": contentUUID}).Decode(&item); err != nil {
+		item, err := catalog.GetByID(ctx, contentUUID)
+		if err != nil {
 			utils.Error(w, http.StatusNotFound, "Content not found")
 			return
 		}
@@ -599,22 +533,7 @@ func handleCreateEpisode(client *mongo.Client, cfg *config.Config, q *queue.Conv
 			return
 		}
 
-		seasonExists := false
-		for _, s := range item.Seasons {
-			if s.SeasonNumber != req.Season {
-				continue
-			}
-			seasonExists = true
-
-			for _, e := range s.Episodes {
-				if e.EpisodeNumber == req.EpisodeNumber {
-					utils.Error(w, http.StatusConflict, fmt.Sprintf("Season %d episode %d already exists", req.Season, req.EpisodeNumber))
-					return
-				}
-			}
-		}
-
-		// Resolve the source file before updating, so a bad path fails the
+		// Resolve the source file before inserting, so a bad path fails the
 		// request instead of leaving an episode stuck In-Progress.
 		var jobs []queue.Job
 		if req.FilePath != "" {
@@ -639,45 +558,19 @@ func handleCreateEpisode(client *mongo.Client, cfg *config.Config, q *queue.Conv
 		newEpisode := req.Episode
 		newEpisode.Status = "In-Progress"
 
-		var result *mongo.UpdateResult
-		var err error
-
-		if seasonExists {
-			result, err = coll.UpdateOne(ctx,
-				bson.M{"uuid": contentUUID},
-				bson.M{
-					"$push": bson.M{"seasons.$[s].episodes": newEpisode},
-					"$set":  bson.M{"updated_at": time.Now()},
-				},
-				options.UpdateOne().SetArrayFilters([]any{
-					bson.M{"s.season_number": req.Season},
-				}),
-			)
-		} else {
-			result, err = coll.UpdateOne(ctx,
-				bson.M{"uuid": contentUUID},
-				bson.M{
-					"$push": bson.M{"seasons": models.Season{
-						SeasonNumber: req.Season,
-						Episodes:     []models.Episode{newEpisode},
-					}},
-					"$set": bson.M{"updated_at": time.Now()},
-				},
-			)
-		}
-
-		if err != nil {
+		if err := catalog.AddEpisode(ctx, contentUUID, req.Season, newEpisode); err != nil {
+			if errors.Is(err, repository.ErrConflict) {
+				utils.Error(w, http.StatusConflict, fmt.Sprintf("Season %d episode %d already exists", req.Season, req.EpisodeNumber))
+				return
+			}
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Content not found")
+				return
+			}
 			utils.Error(w, http.StatusInternalServerError, "Failed to add episode")
 			return
 		}
 
-		if result.MatchedCount == 0 {
-			utils.Error(w, http.StatusNotFound, "Content not found")
-			return
-		}
-
-		// The processor runs from startup, so queued jobs are picked up on the
-		// next tick.
 		for _, job := range jobs {
 			q.Add(job)
 		}
@@ -692,7 +585,7 @@ func handleCreateEpisode(client *mongo.Client, cfg *config.Config, q *queue.Conv
 	}
 }
 
-func handleUploadVideo(client *mongo.Client, cfg *config.Config, q *queue.ConversionQueue) http.HandlerFunc {
+func handleUploadVideo(catalog repository.CatalogRepository, cfg *config.Config, q *queue.ConversionQueue) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(cfg.MaxFileSize); err != nil {
 			utils.Error(w, http.StatusBadRequest, "File too large or invalid form data")
@@ -706,13 +599,7 @@ func handleUploadVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 		}
 		defer file.Close()
 
-		const maxUploadSize = 2 * 1024 * 1024 // 5MB
-		r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
-		if err := r.ParseMultipartForm(maxUploadSize); err != nil {
-			http.Error(w, "File size exceeds the 2MB limit", http.StatusBadRequest)
-			return
-		}
-
+		const maxUploadSize = 2 * 1024 * 1024 // 2MB poster limit
 		hasImage := true
 		image, poster, err := r.FormFile("bg_image")
 		if err != nil {
@@ -726,6 +613,10 @@ func handleUploadVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 
 		if hasImage {
 			defer image.Close()
+			if poster.Size > maxUploadSize {
+				utils.Error(w, http.StatusBadRequest, "Poster file size exceeds the 2MB limit")
+				return
+			}
 
 			buff := make([]byte, 512)
 			if _, err := image.Read(buff); err != nil {
@@ -768,8 +659,8 @@ func handleUploadVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 			return
 		}
 
-		contentUUID := uuid.New().String()
-		now := time.Now()
+		contentUUID := repository.NewID()
+		now := time.Now().UTC()
 
 		var showDetails struct {
 			Title                   string `json:"title"`
@@ -790,6 +681,7 @@ func handleUploadVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 		}
 
 		item := models.CatalogItem{
+			ID:        contentUUID,
 			UUID:      contentUUID,
 			Title:     title,
 			Type:      contentType,
@@ -810,6 +702,10 @@ func handleUploadVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 		}
 		if desc, ok := values["description"].(string); ok {
 			item.Description = desc
+		}
+		if offset, ok := values["default_next_episode_offset_seconds"].(float64); ok && offset >= 0 {
+			v := int(offset)
+			item.DefaultNextEpisodeOffsetSeconds = &v
 		}
 		if genres, ok := values["genre"].([]any); ok {
 			for _, g := range genres {
@@ -882,12 +778,10 @@ func handleUploadVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 			return
 		}
 
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		_, err = coll.InsertOne(ctx, item)
-		if err != nil {
+		if err := catalog.Create(ctx, &item); err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to create catalog entry")
 			return
 		}
@@ -909,7 +803,7 @@ func handleUploadVideo(client *mongo.Client, cfg *config.Config, q *queue.Conver
 	}
 }
 
-func handleAddEpisode(client *mongo.Client, cfg *config.Config, q *queue.ConversionQueue) http.HandlerFunc {
+func handleAddEpisode(catalog repository.CatalogRepository, cfg *config.Config, q *queue.ConversionQueue) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		contentUUID := chi.URLParam(r, "id")
 
@@ -932,12 +826,11 @@ func handleAddEpisode(client *mongo.Client, cfg *config.Config, q *queue.Convers
 
 		metadata := parseEpisodeMetadata(r)
 
-		coll := database.Collection(client, "catalog")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		var item models.CatalogItem
-		if err := coll.FindOne(ctx, bson.M{"uuid": contentUUID}).Decode(&item); err != nil {
+		item, err := catalog.GetByID(ctx, contentUUID)
+		if err != nil {
 			utils.Error(w, http.StatusNotFound, "Content not found")
 			return
 		}
@@ -967,36 +860,13 @@ func handleAddEpisode(client *mongo.Client, cfg *config.Config, q *queue.Convers
 			Status:        "In-Progress",
 		}
 
-		seasonExists := false
-		for _, s := range item.Seasons {
-			if s.SeasonNumber == metadata.Season {
-				seasonExists = true
-				break
+		if err := catalog.AddEpisode(ctx, contentUUID, metadata.Season, newEpisode); err != nil {
+			if errors.Is(err, repository.ErrConflict) {
+				utils.Error(w, http.StatusConflict, fmt.Sprintf("Season %d episode %d already exists", metadata.Season, metadata.Episode))
+				return
 			}
-		}
-
-		if seasonExists {
-			coll.UpdateOne(ctx,
-				bson.M{"uuid": contentUUID},
-				bson.M{
-					"$push": bson.M{"seasons.$[s].episodes": newEpisode},
-					"$set":  bson.M{"updated_at": time.Now()},
-				},
-				options.UpdateOne().SetArrayFilters([]interface{}{
-					bson.M{"s.season_number": metadata.Season},
-				}),
-			)
-		} else {
-			coll.UpdateOne(ctx,
-				bson.M{"uuid": contentUUID},
-				bson.M{
-					"$push": bson.M{"seasons": models.Season{
-						SeasonNumber: metadata.Season,
-						Episodes:     []models.Episode{newEpisode},
-					}},
-					"$set": bson.M{"updated_at": time.Now()},
-				},
-			)
+			utils.Error(w, http.StatusInternalServerError, "Failed to add episode")
+			return
 		}
 
 		q.Add(queue.Job{
@@ -1056,18 +926,6 @@ func handleQueueCleanup(q *queue.ConversionQueue) http.HandlerFunc {
 		utils.Success(w, http.StatusOK, map[string]any{
 			"status":  "success",
 			"removed": removed,
-		})
-	}
-}
-
-func sortSeasons(item *models.CatalogItem) {
-	sort.Slice(item.Seasons, func(i, j int) bool {
-		return item.Seasons[i].SeasonNumber < item.Seasons[j].SeasonNumber
-	})
-	for s := range item.Seasons {
-		eps := item.Seasons[s].Episodes
-		sort.Slice(eps, func(i, j int) bool {
-			return eps[i].EpisodeNumber < eps[j].EpisodeNumber
 		})
 	}
 }

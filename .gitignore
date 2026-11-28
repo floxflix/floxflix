@@ -1,4 +1,5 @@
 uploads/
+data/
 *.exe
 *.dll
 *.so

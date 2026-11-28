@@ -2,48 +2,39 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/floxflix/floxflix/internal/config"
-	"github.com/floxflix/floxflix/internal/database"
 	"github.com/floxflix/floxflix/internal/middleware"
 	"github.com/floxflix/floxflix/internal/models"
+	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/utils"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func RegisterGenresRoutes(r chi.Router, client *mongo.Client, cfg *config.Config) {
+func RegisterGenresRoutes(r chi.Router, genres repository.GenreRepository, tokens repository.TokenRepository, cfg *config.Config) {
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.JWTAuth(cfg.JWTSecret, client))
-		r.Get("/v1/api/genres", handleListGenres(client))
-		r.Get("/v1/api/genres/{id}", handleGetGenre(client))
-		r.Post("/v1/api/genres", handleCreateGenre(client))
-		r.Put("/v1/api/genres/{id}", handleUpdateGenre(client))
-		r.Delete("/v1/api/genres/{id}", handleDeleteGenre(client))
+		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
+		r.Get("/v1/api/genres", handleListGenres(genres))
+		r.Get("/v1/api/genres/{id}", handleGetGenre(genres))
+		r.Post("/v1/api/genres", handleCreateGenre(genres))
+		r.Put("/v1/api/genres/{id}", handleUpdateGenre(genres))
+		r.Delete("/v1/api/genres/{id}", handleDeleteGenre(genres))
 	})
-	r.Get("/v1/api/bot/genres", handleListGenres(client))
+	r.Get("/v1/api/bot/genres", handleListGenres(genres))
 }
 
-func handleListGenres(client *mongo.Client) http.HandlerFunc {
+func handleListGenres(genresRepo repository.GenreRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		coll := database.Collection(client, "genres")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		cursor, err := coll.Find(ctx, bson.M{})
+		genres, err := genresRepo.List(ctx)
 		if err != nil {
 			utils.Error(w, http.StatusInternalServerError, "Failed to fetch genres")
-			return
-		}
-		defer cursor.Close(ctx)
-
-		var genres []models.Genre
-		if err := cursor.All(ctx, &genres); err != nil {
-			utils.Error(w, http.StatusInternalServerError, "Failed to decode genres")
 			return
 		}
 
@@ -51,33 +42,35 @@ func handleListGenres(client *mongo.Client) http.HandlerFunc {
 	}
 }
 
-func handleGetGenre(client *mongo.Client) http.HandlerFunc {
+func handleGetGenre(genresRepo repository.GenreRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		objID, err := bson.ObjectIDFromHex(id)
-		if err != nil {
+		if _, err := uuid.Parse(id); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid genre ID")
 			return
 		}
 
-		coll := database.Collection(client, "genres")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		var genres models.Genre
-		if err := coll.FindOne(ctx, bson.M{"_id": objID}).Decode(&genres); err != nil {
-			utils.Error(w, http.StatusNotFound, "Genre not found")
+		genre, err := genresRepo.GetByID(ctx, id)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Genre not found")
+				return
+			}
+			utils.Error(w, http.StatusInternalServerError, "Failed to fetch genre")
 			return
 		}
 
 		utils.Success(w, http.StatusOK, map[string]any{
 			"status": "success",
-			"genre":  genres.ToResponse(),
+			"genre":  genre.ToResponse(),
 		})
 	}
 }
 
-func handleCreateGenre(client *mongo.Client) http.HandlerFunc {
+func handleCreateGenre(genresRepo repository.GenreRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Genre string `json:"genre"`
@@ -92,22 +85,22 @@ func handleCreateGenre(client *mongo.Client) http.HandlerFunc {
 			return
 		}
 
-		genreUUID := uuid.New().String()
-		now := time.Now()
+		genreID := repository.NewID()
+		now := time.Now().UTC()
 
-		genre := models.Genre{
-			UUID:      genreUUID,
+		genre := &models.Genre{
+			ID:        genreID,
+			UUID:      genreID,
 			Genre:     req.Genre,
 			CreatedAt: now,
+			UpdatedAt: now,
 		}
 
-		coll := database.Collection(client, "genres")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		result, err := coll.InsertOne(ctx, genre)
-		if err != nil {
-			if mongo.IsDuplicateKeyError(err) {
+		if err := genresRepo.Create(ctx, genre); err != nil {
+			if errors.Is(err, repository.ErrConflict) {
 				utils.Error(w, http.StatusConflict, "Genre already exists")
 				return
 			}
@@ -117,47 +110,44 @@ func handleCreateGenre(client *mongo.Client) http.HandlerFunc {
 
 		utils.Success(w, http.StatusCreated, map[string]any{
 			"status": "success",
-			"id":     result.InsertedID,
+			"id":     genre.ID,
 		})
 	}
 }
 
-func handleUpdateGenre(client *mongo.Client) http.HandlerFunc {
+func handleUpdateGenre(genresRepo repository.GenreRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		objID, err := bson.ObjectIDFromHex(id)
-		if err != nil {
+		if _, err := uuid.Parse(id); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid genre ID")
 			return
 		}
 
-		var updates map[string]any
-		if err := utils.DecodeBody(r, &updates); err != nil {
+		var req struct {
+			Genre string `json:"genre"`
+		}
+		if err := utils.DecodeBody(r, &req); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid request body")
 			return
 		}
-
-		updates["updated_at"] = time.Now()
-		delete(updates, "_id")
-		delete(updates, "id")
-		delete(updates, "uuid")
-
-		coll := database.Collection(client, "genres")
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-
-		result, err := coll.UpdateOne(ctx, bson.M{"_id": objID}, bson.M{"$set": updates})
-		if err != nil {
-			if mongo.IsDuplicateKeyError(err) {
-				utils.Error(w, http.StatusConflict, "Genre already exists")
-				return
-			}
-			utils.Error(w, http.StatusInternalServerError, "Failed to update genre")
+		if req.Genre == "" {
+			utils.Error(w, http.StatusBadRequest, "Genre is required")
 			return
 		}
 
-		if result.MatchedCount == 0 {
-			utils.Error(w, http.StatusNotFound, "Genre not found")
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		if err := genresRepo.Update(ctx, id, req.Genre); err != nil {
+			if errors.Is(err, repository.ErrConflict) {
+				utils.Error(w, http.StatusConflict, "Genre already exists")
+				return
+			}
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Genre not found")
+				return
+			}
+			utils.Error(w, http.StatusInternalServerError, "Failed to update genre")
 			return
 		}
 
@@ -167,27 +157,24 @@ func handleUpdateGenre(client *mongo.Client) http.HandlerFunc {
 		})
 	}
 }
-func handleDeleteGenre(client *mongo.Client) http.HandlerFunc {
+
+func handleDeleteGenre(genresRepo repository.GenreRepository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		objID, err := bson.ObjectIDFromHex(id)
-		if err != nil {
+		if _, err := uuid.Parse(id); err != nil {
 			utils.Error(w, http.StatusBadRequest, "Invalid genre ID")
 			return
 		}
 
-		coll := database.Collection(client, "genres")
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		result, err := coll.DeleteOne(ctx, bson.M{"_id": objID})
-		if err != nil {
+		if err := genresRepo.Delete(ctx, id); err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				utils.Error(w, http.StatusNotFound, "Genre not found")
+				return
+			}
 			utils.Error(w, http.StatusInternalServerError, "Failed to delete genre")
-			return
-		}
-
-		if result.DeletedCount == 0 {
-			utils.Error(w, http.StatusNotFound, "Genre not found")
 			return
 		}
 

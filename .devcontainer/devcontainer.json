@@ -4,14 +4,14 @@
   "service": "app",
   "workspaceFolder": "/workspaces/floxflix",
   "remoteUser": "root",
-  "forwardPorts": [7777, 27017],
+  "forwardPorts": [7777, 5432],
   "portsAttributes": {
     "7777": {
       "label": "FloxFlix API",
       "onAutoForward": "notify"
     },
-    "27017": {
-      "label": "MongoDB",
+    "5432": {
+      "label": "PostgreSQL",
       "onAutoForward": "silent"
     }
   },
@@ -21,7 +21,7 @@
       "extensions": [
         "golang.go",
         "ms-azuretools.vscode-docker",
-        "mongodb.mongodb-vscode",
+        "cweijan.vscode-database-client2",
         "redhat.vscode-yaml",
         "42crunch.vscode-openapi"
       ],

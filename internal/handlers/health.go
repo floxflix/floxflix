@@ -5,26 +5,29 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/floxflix/floxflix/internal/database"
 	"github.com/floxflix/floxflix/internal/utils"
 	"github.com/go-chi/chi/v5"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func RegisterHealthRoutes(r chi.Router, client *mongo.Client) {
-	r.Get("/healthz", handleHealth(client))
-	r.Get("/healthz/ping", handlePing())
-	r.Get("/healthz/ready", handleReady(client))
+// Pinger abstracts database connectivity checks for health/readiness endpoints.
+type Pinger interface {
+	Ping(ctx context.Context) error
 }
 
-func handleHealth(client *mongo.Client) http.HandlerFunc {
+func RegisterHealthRoutes(r chi.Router, db Pinger) {
+	r.Get("/healthz", handleHealth(db))
+	r.Get("/healthz/ping", handlePing())
+	r.Get("/healthz/ready", handleReady(db))
+}
+
+func handleHealth(db Pinger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
 		status := "healthy"
 		code := http.StatusOK
-		if err := client.Ping(ctx, nil); err != nil {
+		if err := db.Ping(ctx); err != nil {
 			status = "unhealthy"
 			code = http.StatusServiceUnavailable
 		}
@@ -44,16 +47,14 @@ func handlePing() http.HandlerFunc {
 	}
 }
 
-func handleReady(client *mongo.Client) http.HandlerFunc {
+func handleReady(db Pinger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		_ = database.Collection(client, "users")
-
 		status := "ready"
 		code := http.StatusOK
-		if err := client.Ping(ctx, nil); err != nil {
+		if err := db.Ping(ctx); err != nil {
 			status = "not ready"
 			code = http.StatusServiceUnavailable
 		}

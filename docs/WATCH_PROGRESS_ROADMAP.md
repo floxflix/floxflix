@@ -96,11 +96,9 @@ Indexes — both matter, and the second is the one people forget:
 { viewer_uuid: 1, updated_at: -1 }                            // the Continue Watching query
 ```
 
-Add them to `database.EnsureIndexes`, which already exists for exactly this.
+Add the `watch_progress` table and indexes in the next SQL migration under `internal/database/migrations/{postgres,sqlite}/` (see [`RELATIONAL_DATABASE_DESIGN.md`](RELATIONAL_DATABASE_DESIGN.md) Phase 2).
 
-**Retention:** this collection grows without bound. A TTL index on `updated_at` (a year) or a cap of
-N records per viewer keeps it honest. Decide now — retrofitting a TTL onto data users think is
-permanent is a different conversation.
+**Retention:** this table grows without bound. A periodic background cleanup job on `updated_at` (matching the existing `token_blacklist` purge ticker in `cmd/server/main.go`) or a cap of N records per viewer keeps it honest. Decide now — retrofitting pruning onto data users think is permanent is a different conversation.
 
 ---
 
@@ -138,12 +136,14 @@ positions from a viewer that doesn't own the request. Never trust a client-suppl
 
 ### Completion
 
-Don't hardcode 90%. `Episode.NextEpisodeTime` already exists and marks where the next-episode prompt
-appears — i.e. where the credits start. That is a per-episode, human-curated completion threshold, and
-reusing it is both more accurate and free:
+Don't hardcode 90%. `Episode.NextEpisodeTime` marks where the next-episode prompt appears for a specific
+episode, and `CatalogItem.DefaultNextEpisodeOffsetSeconds` provides a per-show default offset from the end
+of the episode — reusing that 3-level hierarchy is both more accurate and free:
 
 ```
-completed  ⟸  position ≥ next_episode_time (when set)  or  position ≥ 0.9 × duration
+completed  ⟸  position ≥ episode.next_episode_time (when set)
+           or position ≥ duration − catalog.default_next_episode_offset_seconds (when set)
+           or position ≥ 0.9 × duration
 ```
 
 On completion, set `completed: true` and drop the title from Continue Watching — replaced, for a show,

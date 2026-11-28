@@ -3,6 +3,7 @@ package queue
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -16,11 +17,8 @@ import (
 	"time"
 
 	"github.com/floxflix/floxflix/internal/config"
-	"github.com/floxflix/floxflix/internal/database"
+	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/storage"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type JobStatus string
@@ -52,14 +50,14 @@ type ConversionQueue struct {
 	mu      sync.Mutex
 	jobs    []Job
 	running bool
-	client  *mongo.Client
+	catalog repository.CatalogRepository
 	cfg     *config.Config
 }
 
-func New(client *mongo.Client, cfg *config.Config) *ConversionQueue {
+func New(catalog repository.CatalogRepository, cfg *config.Config) *ConversionQueue {
 	return &ConversionQueue{
-		client: client,
-		cfg:    cfg,
+		catalog: catalog,
+		cfg:     cfg,
 	}
 }
 
@@ -265,7 +263,7 @@ func (q *ConversionQueue) processJob(job *Job) error {
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", job.InputPath,
 		"-map", "0:v:0",
-		"-map", "0:a:0?", // el '?' evita error si no hay audio
+		"-map", "0:a:0?", // '?' avoids error when source has no audio stream
 	}
 	args = append(args, videoArgs...)
 	args = append(args, audioArgs...)
@@ -316,64 +314,29 @@ func (q *ConversionQueue) segmentExt() string {
 }
 
 func (q *ConversionQueue) updateCatalogStatus(job *Job) {
-	coll := database.Collection(q.client, "catalog")
+	if q.catalog == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	hlsPath := filepath.Join(job.OutputDir, storage.PlaylistFile(job.OutputName))
 
-	setFields := bson.M{
-		"status":     "Ready",
-		"updated_at": time.Now(),
-	}
-
-	if job.ThumbailPath != "" {
-		var current struct {
-			BGImage string `bson:"bg_image"`
-		}
-		if err := coll.FindOne(ctx, bson.M{"uuid": job.UUID}).Decode(&current); err != nil {
-			log.Printf("catalog lookup failed for %s: %v", job.UUID, err)
-		} else if current.BGImage == "" {
-			setFields["bg_image"] = job.ThumbailPath
-		}
-	}
-
 	if job.ContentType == "movie" {
-		setFields["file_path"] = hlsPath
-		if job.DurationSeconds > 0 {
-			setFields["duration_seconds"] = job.DurationSeconds
-		}
-		result, err := coll.UpdateOne(ctx,
-			bson.M{"uuid": job.UUID},
-			bson.M{"$set": setFields},
-		)
-		if err != nil {
-			log.Printf("catalog update failed for %s: %v", job.UUID, err)
-		} else if result.MatchedCount == 0 {
+		err := q.catalog.MarkMovieReady(ctx, job.UUID, hlsPath, job.ThumbailPath, job.DurationSeconds)
+		if errors.Is(err, repository.ErrNotFound) {
 			log.Printf("Warning: no catalog entry found for %s", job.UUID)
+		} else if err != nil {
+			log.Printf("catalog update failed for %s: %v", job.UUID, err)
 		}
-	} else {
-		setFields["seasons.$[s].episodes.$[e].status"] = "Ready"
-		setFields["seasons.$[s].episodes.$[e].file_path"] = hlsPath
-		setFields["seasons.$[s].episodes.$[e].thumbail_path"] = job.ThumbailPath
-		if job.DurationSeconds > 0 {
-			setFields["seasons.$[s].episodes.$[e].duration_seconds"] = job.DurationSeconds
-		}
+		return
+	}
 
-		result, err := coll.UpdateOne(ctx,
-			bson.M{"uuid": job.UUID},
-			bson.M{"$set": setFields},
-			options.UpdateOne().SetArrayFilters([]interface{}{
-				bson.M{"s.season_number": job.Season},
-				bson.M{"e.episode_number": job.Episode},
-			}),
-		)
-
-		if err != nil {
-			log.Printf("catalog update failed: %v", err)
-		} else if result.MatchedCount == 0 {
-			log.Printf("Warning: no catalog entry found for %s S%dE%d", job.UUID, job.Season, job.Episode)
-		}
+	err := q.catalog.MarkEpisodeReady(ctx, job.UUID, job.Season, job.Episode, hlsPath, job.ThumbailPath, job.DurationSeconds)
+	if errors.Is(err, repository.ErrNotFound) {
+		log.Printf("Warning: no catalog entry found for %s S%dE%d", job.UUID, job.Season, job.Episode)
+	} else if err != nil {
+		log.Printf("catalog update failed for %s S%dE%d: %v", job.UUID, job.Season, job.Episode, err)
 	}
 }
 

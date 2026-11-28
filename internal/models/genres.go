@@ -1,25 +1,21 @@
 package models
 
-import (
-	"time"
-
-	"go.mongodb.org/mongo-driver/v2/bson"
-)
+import "time"
 
 type Genre struct {
-	ID        bson.ObjectID `json:"id" bson:"_id,omitempty"`
-	UUID      string        `json:"uuid" bson:"uuid"`
-	Genre     string        `json:"genre" bson:"genre"`
-	CreatedAt time.Time     `json:"created_at" bson:"created_at"`
-	UpdatedAt time.Time     `json:"updated_at" bson:"updated_at"`
+	ID        string    `json:"id"`
+	UUID      string    `json:"uuid"`
+	Genre     string    `json:"genre"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type GenreResponse struct {
-	ID        bson.ObjectID `json:"id"`
-	UUID      string        `json:"uuid"`
-	Genre     string        `json:"genre"`
-	CreatedAt time.Time     `json:"created_at"`
-	UpdatedAt time.Time     `json:"updated_at"`
+	ID        string    `json:"id"`
+	UUID      string    `json:"uuid"`
+	Genre     string    `json:"genre"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func (g *Genre) ToResponse() GenreResponse {

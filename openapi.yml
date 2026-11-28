@@ -41,7 +41,7 @@ paths:
   /healthz:
     get:
       tags: [Health]
-      summary: Liveness probe (also pings MongoDB)
+      summary: Liveness probe (also pings the configured database)
       security: []
       responses:
         '200':
@@ -260,7 +260,7 @@ paths:
       - $ref: '#/components/parameters/UserId'
     get:
       tags: [Users]
-      summary: Get a user by Mongo ID
+      summary: Get a user by ID
       responses:
         '200':
           description: User
@@ -1141,9 +1141,10 @@ components:
       name: id
       in: path
       required: true
-      description: Mongo ObjectID
+      description: User UUID
       schema:
         type: string
+        format: uuid
     ViewerUUID:
       name: uuid
       in: path
@@ -1155,9 +1156,10 @@ components:
       name: id
       in: path
       required: true
-      description: Mongo ObjectID (24-character hex)
+      description: Resource UUID
       schema:
         type: string
+        format: uuid
     CatalogUUID:
       name: id
       in: path
@@ -1339,6 +1341,7 @@ components:
       properties:
         id:
           type: string
+          format: uuid
         uuid:
           type: string
           format: uuid
@@ -1386,6 +1389,7 @@ components:
       properties:
         id:
           type: string
+          format: uuid
         uuid:
           type: string
           format: uuid
@@ -1482,7 +1486,7 @@ components:
       properties:
         id:
           type: string
-          description: Mongo ObjectID
+          format: uuid
         uuid:
           type: string
           format: uuid
@@ -1507,7 +1511,7 @@ components:
       properties:
         id:
           type: string
-          description: Mongo ObjectID
+          format: uuid
         uuid:
           type: string
           format: uuid
@@ -1555,6 +1559,7 @@ components:
       properties:
         id:
           type: string
+          format: uuid
         uuid:
           type: string
           format: uuid
@@ -1594,6 +1599,14 @@ components:
           type: string
         intro_end_time:
           type: string
+        default_next_episode_offset_seconds:
+          type: integer
+          minimum: 0
+          description: |
+            Optional TV show default offset in seconds before the end of an
+            episode to show the next-episode prompt. Episodes without an explicit
+            `next_episode_time` fall back to `duration_seconds - default_next_episode_offset_seconds`,
+            then to `VITE_DEFAULT_NEXT_EPISODE_OFFSET`.
         status:
           type: string
           example: In-Progress
