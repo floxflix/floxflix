@@ -119,7 +119,7 @@
   <text x="108" y="273" font-size="11.5" font-weight="400" fill="#0F172A">role</text>
   <text x="370" y="273" font-size="10" fill="#64748B" text-anchor="end">TEXT DEFAULT &#x27;user&#x27;</text>
   <text x="108" y="295" font-size="11.5" font-weight="400" fill="#0F172A">privileges</text>
-  <text x="370" y="295" font-size="10" fill="#64748B" text-anchor="end">JSONB</text>
+  <text x="370" y="295" font-size="10" fill="#64748B" text-anchor="end">JSONB DEFAULT &#x27;[&quot;read&quot;]&#x27;</text>
   <rect x="41" y="302" width="338" height="22" fill="#F8FAFC"/>
   <text x="108" y="317" font-size="11.5" font-weight="400" fill="#0F172A">profile</text>
   <text x="370" y="317" font-size="10" fill="#64748B" text-anchor="end">JSONB</text>
@@ -497,5 +497,5 @@
   </g>
 
   <!-- Footer -->
-  <text x="40" y="1067" font-size="11" fill="#64748B">All primary keys are app-generated UUIDv7 • All child foreign keys enforce ON DELETE CASCADE • Media tracks/renditions stored in JSONB</text>
+  <text x="40" y="1067" font-size="11" fill="#64748B">All primary keys are app-generated UUIDv7 • All child foreign keys enforce ON DELETE CASCADE • User privileges &amp; media tracks/renditions stored in JSONB</text>
 </svg>

@@ -264,6 +264,8 @@ browser. What needs building:
 
 ## 9. New configuration
 
+These settings can be supplied via environment variables as defaults **and** toggled/customized live from the Admin UI via `app_settings['ffmpeg_config']` (see [`FFMPEG_CONFIG_ROADMAP.md`](FFMPEG_CONFIG_ROADMAP.md) — Phase 3):
+
 | Variable | Default | Description |
 | --- | --- | --- |
 | `HLS_LADDER` | `720p,480p` | Extra rungs below source; `source` disables ABR |
@@ -323,4 +325,5 @@ subtitle streams are gone once the source is deleted.
 - [ffmpeg — HLS muxer](https://ffmpeg.org/ffmpeg-formats.html#hls-2) (`var_stream_map`, `master_pl_name`)
 - [ffmpeg — tonemapping](https://trac.ffmpeg.org/wiki/colorspace) · [Hardware acceleration](https://trac.ffmpeg.org/wiki/HWAccelIntro)
 - Related: [`TELEGRAM_INGEST_ROADMAP.md`](TELEGRAM_INGEST_ROADMAP.md) §6 (persisted queue) ·
-  [`WATCH_PROGRESS_ROADMAP.md`](WATCH_PROGRESS_ROADMAP.md) §0.1 (duration)
+  [`WATCH_PROGRESS_ROADMAP.md`](WATCH_PROGRESS_ROADMAP.md) §0.1 (duration) ·
+  [`FFMPEG_CONFIG_ROADMAP.md`](FFMPEG_CONFIG_ROADMAP.md) (Phase 3 UI configuration & `canCopy` policy)

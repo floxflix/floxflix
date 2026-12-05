@@ -1,7 +1,7 @@
 # Relational Database Design (PostgreSQL & SQLite)
 
-**Status:** Phase 1 implemented (`internal/database/` + `internal/repository/`) · Phase 2 planned  
-**Related:** [`EMBEDDED_DATABASE_ROADMAP.md`](EMBEDDED_DATABASE_ROADMAP.md) · [`WATCH_PROGRESS_ROADMAP.md`](WATCH_PROGRESS_ROADMAP.md) · [`TELEGRAM_INGEST_ROADMAP.md`](TELEGRAM_INGEST_ROADMAP.md) · [`AUTH_AND_MEDIA_SECURITY_ROADMAP.md`](AUTH_AND_MEDIA_SECURITY_ROADMAP.md) · [`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md)
+**Status:** Phase 1 & Phase 2 schema/repositories implemented (`internal/database/` + `internal/repository/`) · Phase 3 planned  
+**Related:** [`EMBEDDED_DATABASE_ROADMAP.md`](EMBEDDED_DATABASE_ROADMAP.md) · [`WATCH_PROGRESS_ROADMAP.md`](WATCH_PROGRESS_ROADMAP.md) · [`TELEGRAM_INGEST_ROADMAP.md`](TELEGRAM_INGEST_ROADMAP.md) · [`AUTH_AND_MEDIA_SECURITY_ROADMAP.md`](AUTH_AND_MEDIA_SECURITY_ROADMAP.md) · [`PERMISSIONS_ROADMAP.md`](PERMISSIONS_ROADMAP.md) · [`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md) · [`FFMPEG_CONFIG_ROADMAP.md`](FFMPEG_CONFIG_ROADMAP.md)
 
 This document defines FloxFlix's relational schema targeting **PostgreSQL** (`jackc/pgx/v5`) for production / multi-replica deployments, with 1-to-1 structural parity for **SQLite** (`modernc.org/sqlite`) in embedded / standalone mode.
 
@@ -26,6 +26,7 @@ erDiagram
     catalog_items ||--o{ ingested_files : "deduped by"
     viewers ||--o{ watch_progress : "tracks"
     catalog_items ||--o{ watch_progress : "watched in"
+    users ||--o{ app_settings : "updates (nullable)"
 
     users {
         uuid id PK
@@ -173,6 +174,13 @@ erDiagram
         int episode_number
         timestamptz ingested_at
     }
+
+    app_settings {
+        text key PK
+        jsonb value
+        uuid updated_by FK
+        timestamptz updated_at
+    }
 ```
 
 </details>
@@ -199,8 +207,9 @@ Making `episodes` a first-class table with `UNIQUE (catalog_item_id, season_numb
 
 ### 2.3 Relational Where Queried, `JSONB` Where Document-Shaped
 - `users.profile` — optional nested address/name struct, never filtered in SQL.
-- `users.privileges` — small list (`["read", "write", "admin"]`).
+- `users.privileges` — small, bounded list of canonical global privileges (`["read", "write", "update", "delete", "manage"]`, default `["read"]`), matching `002_seed_defaults.sql` and the admin UI. Keeping it as `JSONB` (PostgreSQL) / JSON `TEXT` (SQLite) rather than a separate `user_permissions` table avoids extra joins on login/refresh across both drivers while directly matching the `[]string` JWT claim; valid values should be enforced against a single Go allowlist before persistence. Introduce dedicated `permissions` / `user_permissions` (or RBAC) tables only if FloxFlix later needs per-resource/per-library scoping, custom user-defined roles, or per-grant metadata (`granted_by`, `granted_at`, `expires_at`).
 - `catalog_items.media_metadata` & `episodes.media_metadata` — variable-shape `ffprobe` streams, ABR `renditions[]`, `audio_tracks[]`, and `subtitles[]` ([`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md) §7).
+- `app_settings.value` — runtime admin-configurable JSON payloads (starting with `key = 'ffmpeg_config'` for `canCopy` strictness, encoding parameters, and HLS packaging in [`FFMPEG_CONFIG_ROADMAP.md`](FFMPEG_CONFIG_ROADMAP.md)). Using a keyed `app_settings` table avoids schema migrations every time a new UI setting is added, while Go structs and allowlists enforce strict typing and validation before persistence.
 
 ### 2.4 Schema Cleanups vs. MongoDB
 - **`cast_members` (not `cast`):** `CAST` is a SQL reserved keyword in PostgreSQL and SQLite.
@@ -424,6 +433,22 @@ CREATE TABLE ingested_files (
 );
 ```
 
+### Phase 3 — Runtime Application Settings (UI-Configurable FFmpeg & `canCopy`)
+
+```sql
+-- 12. Key-Value Application Settings (FFMPEG_CONFIG_ROADMAP §2)
+-- Holds structured runtime settings edited from the Admin UI, starting with
+-- key = 'ffmpeg_config' (video/audio canCopy policy, transcode params, HLS).
+CREATE TABLE app_settings (
+    key         TEXT PRIMARY KEY,
+    value       JSONB NOT NULL,
+    updated_by  UUID REFERENCES users(id) ON DELETE SET NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+*(SQLite parity: `value TEXT NOT NULL CHECK (json_valid(value))`, `updated_by TEXT REFERENCES users(id) ON DELETE SET NULL`, `updated_at TEXT NOT NULL`.)*
+
 ---
 
 ## 4. Key Query Patterns
@@ -489,6 +514,17 @@ DELETE FROM token_blacklist WHERE expires_at < NOW();
 DELETE FROM watch_progress  WHERE updated_at < NOW() - INTERVAL '365 days';
 ```
 
+### Runtime Settings Upsert (Phase 3)
+```sql
+INSERT INTO app_settings (key, value, updated_by, updated_at)
+VALUES ($1, $2::jsonb, $3, NOW())
+ON CONFLICT (key)
+DO UPDATE SET
+    value      = EXCLUDED.value,
+    updated_by = EXCLUDED.updated_by,
+    updated_at = EXCLUDED.updated_at;
+```
+
 ---
 
 ## 5. PostgreSQL ↔ SQLite Parity Matrix
@@ -515,3 +551,4 @@ DELETE FROM watch_progress  WHERE updated_at < NOW() - INTERVAL '365 days';
 3. **Engine target:** Shipped **PostgreSQL (`jackc/pgx/v5`) + embedded SQLite (`modernc.org/sqlite`)** behind `internal/database/` and `internal/repository/`, and removed MongoDB (`mongo-driver`) completely.
 4. **Query layer:** Hand-written SQL split cleanly per entity in `internal/repository/` (`user`, `viewer`, `token`, `genre`, `cast`, `catalog`) with a shared conformance test suite (`repository_test.go`).
 5. **Show-level next-episode default:** Stored as `catalog_items.default_next_episode_offset_seconds` (nullable `INTEGER >= 0`) rather than a separate table, preserving `episodes.next_episode_time` for per-episode overrides.
+6. **User privileges as JSON (`users.privileges`):** Stored as a `JSONB` / JSON `TEXT` array of canonical global privileges (`read`, `write`, `update`, `delete`, `manage`; default `["read"]`) rather than a `user_permissions` join table, keeping auth lookups single-row across PostgreSQL and SQLite. Privilege allowlist validation lives in Go; revisit normalization only if per-resource permissions, custom roles, or grant metadata (`granted_by`, `expires_at`) are introduced.
