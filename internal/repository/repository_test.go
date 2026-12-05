@@ -375,4 +375,447 @@ func runConformance(t *testing.T, open func(t *testing.T) (*database.DB, *reposi
 			t.Fatalf("SearchByTitle(matrix) = (%+v, %v)", found, err)
 		}
 	})
+
+	t.Run("ConversionJobsLifecycle", func(t *testing.T) {
+		db, repos := open(t)
+		ctx := context.Background()
+
+		movie := &models.CatalogItem{Title: "Job Movie " + repository.NewID(), Type: "movie", Status: "In-Progress"}
+		if err := repos.Catalog.Create(ctx, movie); err != nil {
+			t.Fatalf("Create movie: %v", err)
+		}
+		show := &models.CatalogItem{Title: "Job Show " + repository.NewID(), Type: "tvshow", Status: "In-Progress"}
+		if err := repos.Catalog.Create(ctx, show); err != nil {
+			t.Fatalf("Create show: %v", err)
+		}
+
+		base := time.Now().UTC().Add(-10 * time.Minute)
+		job1 := &models.ConversionJob{
+			CatalogItemID: movie.ID,
+			ContentType:   "movie",
+			InputPath:     "/uploads/movie.mkv",
+			OutputDir:     "movies/job_movie",
+			OutputName:    "index.m3u8",
+			QueuedAt:      base,
+		}
+		if err := repos.ConversionJobs.Enqueue(ctx, job1); err != nil {
+			t.Fatalf("Enqueue job1: %v", err)
+		}
+
+		s1, e2 := 1, 2
+		job2 := &models.ConversionJob{
+			CatalogItemID: show.ID,
+			SeasonNumber:  &s1,
+			EpisodeNumber: &e2,
+			ContentType:   "tvshow",
+			InputPath:     "/uploads/s01e02.mkv",
+			OutputDir:     "tvshows/job_show/S01/E02",
+			OutputName:    "index.m3u8",
+			MaxAttempts:   2,
+			Source:        "telegram",
+			QueuedAt:      base.Add(time.Minute),
+		}
+		if err := repos.ConversionJobs.Enqueue(ctx, job2); err != nil {
+			t.Fatalf("Enqueue job2: %v", err)
+		}
+
+		job3 := &models.ConversionJob{
+			CatalogItemID: movie.ID,
+			ContentType:   "movie",
+			InputPath:     "/uploads/cancel.mkv",
+			OutputDir:     "movies/cancel",
+			OutputName:    "index.m3u8",
+			QueuedAt:      base.Add(2 * time.Minute),
+		}
+		if err := repos.ConversionJobs.Enqueue(ctx, job3); err != nil {
+			t.Fatalf("Enqueue job3: %v", err)
+		}
+
+		if _, err := repos.ConversionJobs.GetByID(ctx, "not-a-uuid"); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("GetByID(invalid) err = %v, want ErrNotFound", err)
+		}
+
+		pending, err := repos.ConversionJobs.List(ctx, models.ConversionJobStatusPending)
+		if err != nil || len(pending) < 3 {
+			t.Fatalf("List(pending) = (%d, %v), want at least 3", len(pending), err)
+		}
+		byShow, err := repos.ConversionJobs.ListByCatalogItem(ctx, show.ID)
+		if err != nil || len(byShow) != 1 || byShow[0].SeasonNumber == nil || *byShow[0].SeasonNumber != 1 || byShow[0].EpisodeNumber == nil || *byShow[0].EpisodeNumber != 2 {
+			t.Fatalf("ListByCatalogItem(show) = (%+v, %v)", byShow, err)
+		}
+
+		// FIFO claim: job1 first
+		claimed1, err := repos.ConversionJobs.ClaimNext(ctx, "worker-a")
+		if err != nil {
+			t.Fatalf("ClaimNext #1: %v", err)
+		}
+		if claimed1.ID != job1.ID || claimed1.Status != models.ConversionJobStatusProcessing || claimed1.WorkerID != "worker-a" || claimed1.Attempts != 1 || claimed1.ClaimedAt == nil {
+			t.Fatalf("unexpected claimed1: %+v", claimed1)
+		}
+
+		if err := repos.ConversionJobs.UpdateProgress(ctx, job1.ID, 42.5); err != nil {
+			t.Fatalf("UpdateProgress: %v", err)
+		}
+		got1, err := repos.ConversionJobs.GetByID(ctx, job1.ID)
+		if err != nil || got1.ProgressPercent != 42.5 {
+			t.Fatalf("GetByID after UpdateProgress = (%+v, %v)", got1, err)
+		}
+
+		if err := repos.ConversionJobs.MarkCompleted(ctx, job1.ID, 7200, "movies/job_movie/thumb.jpg"); err != nil {
+			t.Fatalf("MarkCompleted: %v", err)
+		}
+		got1, err = repos.ConversionJobs.GetByID(ctx, job1.ID)
+		if err != nil || got1.Status != models.ConversionJobStatusCompleted || got1.ProgressPercent != 100 || got1.DurationSeconds != 7200 || got1.ThumbnailPath != "movies/job_movie/thumb.jpg" || got1.CompletedAt == nil {
+			t.Fatalf("unexpected job1 after MarkCompleted: %+v (err=%v)", got1, err)
+		}
+
+		// Claim job2 and exercise retry until max_attempts (2) exhausted
+		claimed2, err := repos.ConversionJobs.ClaimNext(ctx, "worker-b")
+		if err != nil || claimed2.ID != job2.ID || claimed2.Attempts != 1 {
+			t.Fatalf("ClaimNext #2 = (%+v, %v), want job2 attempts=1", claimed2, err)
+		}
+		requeued, err := repos.ConversionJobs.Retry(ctx, job2.ID, "transient ffmpeg error")
+		if err != nil || !requeued {
+			t.Fatalf("Retry #1 = (%v, %v), want (true, nil)", requeued, err)
+		}
+		got2, _ := repos.ConversionJobs.GetByID(ctx, job2.ID)
+		if got2.Status != models.ConversionJobStatusPending || got2.WorkerID != "" || got2.ClaimedAt != nil || got2.LastError != "transient ffmpeg error" {
+			t.Fatalf("unexpected job2 after requeue: %+v", got2)
+		}
+
+		// Cancel job3 before claiming job2 again so job2 is next pending
+		if err := repos.ConversionJobs.Cancel(ctx, job3.ID); err != nil {
+			t.Fatalf("Cancel job3: %v", err)
+		}
+		if err := repos.ConversionJobs.Cancel(ctx, job1.ID); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("Cancel completed job1 err = %v, want ErrNotFound", err)
+		}
+
+		claimed2Again, err := repos.ConversionJobs.ClaimNext(ctx, "worker-c")
+		if err != nil || claimed2Again.ID != job2.ID || claimed2Again.Attempts != 2 {
+			t.Fatalf("ClaimNext #3 = (%+v, %v), want job2 attempts=2", claimed2Again, err)
+		}
+		requeued, err = repos.ConversionJobs.Retry(ctx, job2.ID, "permanent codec error")
+		if err != nil || requeued {
+			t.Fatalf("Retry #2 = (%v, %v), want (false, nil)", requeued, err)
+		}
+		got2, _ = repos.ConversionJobs.GetByID(ctx, job2.ID)
+		if got2.Status != models.ConversionJobStatusFailed || got2.CompletedAt == nil || got2.LastError != "permanent codec error" {
+			t.Fatalf("unexpected job2 after terminal retry: %+v", got2)
+		}
+
+		// No more pending jobs
+		if _, err := repos.ConversionJobs.ClaimNext(ctx, "worker-d"); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("ClaimNext(empty) err = %v, want ErrNotFound", err)
+		}
+
+		// ResetOrphaned: enqueue a processing job with old claimed_at and a fresh one
+		oldClaim := time.Now().UTC().Add(-2 * time.Hour)
+		freshClaim := time.Now().UTC()
+		orphanJob := &models.ConversionJob{
+			CatalogItemID: movie.ID,
+			ContentType:   "movie",
+			InputPath:     "/uploads/orphan.mkv",
+			OutputDir:     "movies/orphan",
+			OutputName:    "index.m3u8",
+			Status:        models.ConversionJobStatusProcessing,
+			WorkerID:      "dead-worker",
+			ClaimedAt:     &oldClaim,
+			ProgressPercent: 55,
+		}
+		freshJob := &models.ConversionJob{
+			CatalogItemID: movie.ID,
+			ContentType:   "movie",
+			InputPath:     "/uploads/fresh.mkv",
+			OutputDir:     "movies/fresh",
+			OutputName:    "index.m3u8",
+			Status:        models.ConversionJobStatusProcessing,
+			WorkerID:      "live-worker",
+			ClaimedAt:     &freshClaim,
+		}
+		if err := repos.ConversionJobs.Enqueue(ctx, orphanJob); err != nil {
+			t.Fatalf("Enqueue orphanJob: %v", err)
+		}
+		if err := repos.ConversionJobs.Enqueue(ctx, freshJob); err != nil {
+			t.Fatalf("Enqueue freshJob: %v", err)
+		}
+
+		resetCount, err := repos.ConversionJobs.ResetOrphaned(ctx, time.Now().UTC().Add(-time.Hour))
+		if err != nil || resetCount != 1 {
+			t.Fatalf("ResetOrphaned(cutoff) = (%d, %v), want (1, nil)", resetCount, err)
+		}
+		gotOrphan, _ := repos.ConversionJobs.GetByID(ctx, orphanJob.ID)
+		gotFresh, _ := repos.ConversionJobs.GetByID(ctx, freshJob.ID)
+		if gotOrphan.Status != models.ConversionJobStatusPending || gotOrphan.WorkerID != "" || gotOrphan.ProgressPercent != 0 {
+			t.Fatalf("unexpected orphanJob after reset: %+v", gotOrphan)
+		}
+		if gotFresh.Status != models.ConversionJobStatusProcessing {
+			t.Fatalf("freshJob should remain processing, got %q", gotFresh.Status)
+		}
+
+		// MarkFailed directly
+		if err := repos.ConversionJobs.MarkFailed(ctx, freshJob.ID, "boom"); err != nil {
+			t.Fatalf("MarkFailed: %v", err)
+		}
+		gotFresh, _ = repos.ConversionJobs.GetByID(ctx, freshJob.ID)
+		if gotFresh.Status != models.ConversionJobStatusFailed || gotFresh.LastError != "boom" || gotFresh.CompletedAt == nil {
+			t.Fatalf("unexpected freshJob after MarkFailed: %+v", gotFresh)
+		}
+
+		// DeleteFinished removes completed/failed/cancelled older than future cutoff, keeping pending orphanJob
+		deleted, err := repos.ConversionJobs.DeleteFinished(ctx, time.Now().UTC().Add(time.Minute))
+		if err != nil || deleted < 4 {
+			t.Fatalf("DeleteFinished = (%d, %v), want at least 4", deleted, err)
+		}
+		if _, err := repos.ConversionJobs.GetByID(ctx, orphanJob.ID); err != nil {
+			t.Fatalf("pending orphanJob should survive DeleteFinished: %v", err)
+		}
+
+		// Cascade delete when catalog_items row is removed
+		if _, err := db.SQL().ExecContext(ctx, db.Rebind(`DELETE FROM catalog_items WHERE id = ?`), movie.ID); err != nil {
+			t.Fatalf("delete movie: %v", err)
+		}
+		if _, err := repos.ConversionJobs.GetByID(ctx, orphanJob.ID); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("expected cascade delete of conversion_jobs, got err=%v", err)
+		}
+	})
+
+	t.Run("WatchProgressAndContinueWatching", func(t *testing.T) {
+		_, repos := open(t)
+		ctx := context.Background()
+
+		uid := repository.NewID()
+		user := &models.User{
+			ID:       uid,
+			UUID:     uid,
+			Username: "watcher_" + uid[:8],
+			Email:    "watcher_" + uid[:8] + "@example.com",
+			Password: "pw",
+		}
+		viewer := &models.Viewer{Name: "Main", Color: "#1890ff", UserUUID: uid}
+		if err := repos.Users.CreateWithDefaultViewer(ctx, user, viewer); err != nil {
+			t.Fatalf("CreateWithDefaultViewer: %v", err)
+		}
+		t.Cleanup(func() { _ = repos.Users.Delete(context.Background(), uid) })
+
+		readyMovie := &models.CatalogItem{Title: "Inception", Type: "movie", BGImage: "movies/inception/poster.jpg", Status: "Ready"}
+		if err := repos.Catalog.Create(ctx, readyMovie); err != nil {
+			t.Fatalf("Create readyMovie: %v", err)
+		}
+		inProgressMovie := &models.CatalogItem{Title: "Encoding Movie", Type: "movie", Status: "In-Progress"}
+		if err := repos.Catalog.Create(ctx, inProgressMovie); err != nil {
+			t.Fatalf("Create inProgressMovie: %v", err)
+		}
+		readyShow := &models.CatalogItem{Title: "Severance", Type: "tvshow", BGImage: "tvshows/severance/poster.jpg", Status: "Ready"}
+		if err := repos.Catalog.Create(ctx, readyShow); err != nil {
+			t.Fatalf("Create readyShow: %v", err)
+		}
+
+		t0 := time.Now().UTC().Truncate(time.Microsecond).Add(-4 * time.Hour)
+		// Movie progress: upsert, update, complete (preserves first completed_at), then restart
+		mp := &models.WatchProgress{
+			ViewerID:        viewer.ID,
+			CatalogItemID:   readyMovie.ID,
+			SeasonNumber:    0,
+			EpisodeNumber:   0,
+			PositionSeconds: 600,
+			DurationSeconds: 8880,
+			Completed:       false,
+			UpdatedAt:       t0,
+		}
+		if err := repos.WatchProgress.Upsert(ctx, mp); err != nil {
+			t.Fatalf("Upsert movie #1: %v", err)
+		}
+		gotMP, err := repos.WatchProgress.Get(ctx, viewer.ID, readyMovie.ID, 0, 0)
+		if err != nil || gotMP.PositionSeconds != 600 || gotMP.Completed || gotMP.CompletedAt != nil {
+			t.Fatalf("Get movie #1 = (%+v, %v)", gotMP, err)
+		}
+
+		firstComplete := t0.Add(time.Hour)
+		mp.PositionSeconds = 8500
+		mp.Completed = true
+		mp.CompletedAt = &firstComplete
+		mp.UpdatedAt = firstComplete
+		if err := repos.WatchProgress.Upsert(ctx, mp); err != nil {
+			t.Fatalf("Upsert movie complete #1: %v", err)
+		}
+		secondComplete := t0.Add(2 * time.Hour)
+		mp.PositionSeconds = 8800
+		mp.Completed = true
+		mp.CompletedAt = &secondComplete
+		mp.UpdatedAt = secondComplete
+		if err := repos.WatchProgress.Upsert(ctx, mp); err != nil {
+			t.Fatalf("Upsert movie complete #2: %v", err)
+		}
+		gotMP, _ = repos.WatchProgress.Get(ctx, viewer.ID, readyMovie.ID, 0, 0)
+		if gotMP.CompletedAt == nil || !gotMP.CompletedAt.Equal(firstComplete) {
+			t.Fatalf("CompletedAt = %v, want preserved %v", gotMP.CompletedAt, firstComplete)
+		}
+
+		// Restart movie (completed -> false clears completed_at)
+		mp.PositionSeconds = 120
+		mp.Completed = false
+		mp.UpdatedAt = t0.Add(3 * time.Hour)
+		if err := repos.WatchProgress.Upsert(ctx, mp); err != nil {
+			t.Fatalf("Upsert movie restart: %v", err)
+		}
+		gotMP, _ = repos.WatchProgress.Get(ctx, viewer.ID, readyMovie.ID, 0, 0)
+		if gotMP.Completed || gotMP.CompletedAt != nil || gotMP.PositionSeconds != 120 {
+			t.Fatalf("unexpected movie after restart: %+v", gotMP)
+		}
+
+		// In-progress catalog movie should NOT appear in Continue Watching
+		if err := repos.WatchProgress.Upsert(ctx, &models.WatchProgress{
+			ViewerID:        viewer.ID,
+			CatalogItemID:   inProgressMovie.ID,
+			PositionSeconds: 50,
+			DurationSeconds: 1000,
+			UpdatedAt:       t0.Add(3*time.Hour + 30*time.Minute),
+		}); err != nil {
+			t.Fatalf("Upsert inProgressMovie: %v", err)
+		}
+
+		// Show episodes: S1E1 completed, S1E2 older incomplete, S1E3 newer incomplete
+		for _, ep := range []*models.WatchProgress{
+			{ViewerID: viewer.ID, CatalogItemID: readyShow.ID, SeasonNumber: 1, EpisodeNumber: 1, PositionSeconds: 3000, DurationSeconds: 3000, Completed: true, UpdatedAt: t0},
+			{ViewerID: viewer.ID, CatalogItemID: readyShow.ID, SeasonNumber: 1, EpisodeNumber: 2, PositionSeconds: 900, DurationSeconds: 3000, Completed: false, UpdatedAt: t0.Add(time.Hour)},
+			{ViewerID: viewer.ID, CatalogItemID: readyShow.ID, SeasonNumber: 1, EpisodeNumber: 3, PositionSeconds: 450, DurationSeconds: 3000, Completed: false, UpdatedAt: t0.Add(3*time.Hour + 45*time.Minute)},
+		} {
+			if err := repos.WatchProgress.Upsert(ctx, ep); err != nil {
+				t.Fatalf("Upsert show S%dE%d: %v", ep.SeasonNumber, ep.EpisodeNumber, err)
+			}
+		}
+
+		showProgress, err := repos.WatchProgress.ListByViewerAndCatalog(ctx, viewer.ID, readyShow.ID)
+		if err != nil || len(showProgress) != 3 || showProgress[0].EpisodeNumber != 1 || showProgress[2].EpisodeNumber != 3 {
+			t.Fatalf("ListByViewerAndCatalog = (%+v, %v)", showProgress, err)
+		}
+
+		// Continue Watching: 2 cards total (readyShow collapsed to S1E3 first, then readyMovie)
+		cw, err := repos.WatchProgress.ListContinueWatching(ctx, viewer.ID, 10)
+		if err != nil {
+			t.Fatalf("ListContinueWatching: %v", err)
+		}
+		if len(cw) != 2 {
+			t.Fatalf("ContinueWatching len = %d, want 2: %+v", len(cw), cw)
+		}
+		if cw[0].CatalogItemID != readyShow.ID || cw[0].SeasonNumber != 1 || cw[0].EpisodeNumber != 3 || cw[0].Title != "Severance" || cw[0].BGImage != "tvshows/severance/poster.jpg" {
+			t.Fatalf("unexpected ContinueWatching[0]: %+v", cw[0])
+		}
+		if cw[1].CatalogItemID != readyMovie.ID || cw[1].SeasonNumber != 0 || cw[1].EpisodeNumber != 0 || cw[1].Title != "Inception" {
+			t.Fatalf("unexpected ContinueWatching[1]: %+v", cw[1])
+		}
+
+		// Limit respected
+		cwOne, err := repos.WatchProgress.ListContinueWatching(ctx, viewer.ID, 1)
+		if err != nil || len(cwOne) != 1 || cwOne[0].CatalogItemID != readyShow.ID {
+			t.Fatalf("ListContinueWatching(limit=1) = (%+v, %v)", cwOne, err)
+		}
+
+		// Delete single entry & PurgeOlderThan & DeleteByCatalogItem
+		if err := repos.WatchProgress.Delete(ctx, viewer.ID, readyMovie.ID, 0, 0); err != nil {
+			t.Fatalf("Delete movie progress: %v", err)
+		}
+		if err := repos.WatchProgress.Delete(ctx, viewer.ID, readyMovie.ID, 0, 0); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("Delete missing err = %v, want ErrNotFound", err)
+		}
+
+		purged, err := repos.WatchProgress.PurgeOlderThan(ctx, t0.Add(30*time.Minute))
+		if err != nil || purged != 1 {
+			t.Fatalf("PurgeOlderThan = (%d, %v), want (1, nil)", purged, err)
+		}
+
+		if err := repos.WatchProgress.DeleteByCatalogItem(ctx, viewer.ID, readyShow.ID); err != nil {
+			t.Fatalf("DeleteByCatalogItem: %v", err)
+		}
+		afterShow, err := repos.WatchProgress.ListByViewerAndCatalog(ctx, viewer.ID, readyShow.ID)
+		if err != nil || len(afterShow) != 0 {
+			t.Fatalf("expected 0 rows after DeleteByCatalogItem, got %d (err=%v)", len(afterShow), err)
+		}
+
+		// Cascade delete when user/viewer is deleted
+		if err := repos.Users.Delete(ctx, uid); err != nil {
+			t.Fatalf("Delete user: %v", err)
+		}
+		if _, err := repos.WatchProgress.Get(ctx, viewer.ID, inProgressMovie.ID, 0, 0); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("expected cascade delete of watch_progress, got err=%v", err)
+		}
+	})
+
+	t.Run("IngestedFilesDedupe", func(t *testing.T) {
+		db, repos := open(t)
+		ctx := context.Background()
+
+		show := &models.CatalogItem{Title: "Ingest Show " + repository.NewID(), Type: "tvshow", Status: "In-Progress"}
+		if err := repos.Catalog.Create(ctx, show); err != nil {
+			t.Fatalf("Create show: %v", err)
+		}
+
+		s1, e1 := 1, 1
+		uid1 := "tg_unique_" + repository.NewID()
+		uid2 := "tg_unique_" + repository.NewID()
+
+		f1 := &models.IngestedFile{
+			FileUniqueID:  uid1,
+			CatalogItemID: show.ID,
+			SeasonNumber:  &s1,
+			EpisodeNumber: &e1,
+		}
+		if err := repos.IngestedFiles.Record(ctx, f1); err != nil {
+			t.Fatalf("Record f1: %v", err)
+		}
+		if err := repos.IngestedFiles.Record(ctx, &models.IngestedFile{
+			FileUniqueID:  uid1,
+			CatalogItemID: show.ID,
+		}); !errors.Is(err, repository.ErrConflict) {
+			t.Fatalf("duplicate Record err = %v, want ErrConflict", err)
+		}
+
+		exists, err := repos.IngestedFiles.Exists(ctx, uid1)
+		if err != nil || !exists {
+			t.Fatalf("Exists(uid1) = (%v, %v), want (true, nil)", exists, err)
+		}
+		missing, err := repos.IngestedFiles.Exists(ctx, "no-such-file")
+		if err != nil || missing {
+			t.Fatalf("Exists(missing) = (%v, %v), want (false, nil)", missing, err)
+		}
+
+		got, err := repos.IngestedFiles.GetByUniqueID(ctx, uid1)
+		if err != nil || got.CatalogItemID != show.ID || got.SeasonNumber == nil || *got.SeasonNumber != 1 || got.EpisodeNumber == nil || *got.EpisodeNumber != 1 {
+			t.Fatalf("GetByUniqueID = (%+v, %v)", got, err)
+		}
+		if _, err := repos.IngestedFiles.GetByUniqueID(ctx, "no-such-file"); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("GetByUniqueID(missing) err = %v, want ErrNotFound", err)
+		}
+
+		f2 := &models.IngestedFile{
+			FileUniqueID:  uid2,
+			CatalogItemID: show.ID,
+			IngestedAt:    time.Now().UTC().Add(time.Minute),
+		}
+		if err := repos.IngestedFiles.Record(ctx, f2); err != nil {
+			t.Fatalf("Record f2: %v", err)
+		}
+
+		listed, err := repos.IngestedFiles.ListByCatalogItem(ctx, show.ID)
+		if err != nil || len(listed) != 2 || listed[0].FileUniqueID != uid2 || listed[1].FileUniqueID != uid1 {
+			t.Fatalf("ListByCatalogItem = (%+v, %v)", listed, err)
+		}
+
+		if err := repos.IngestedFiles.Delete(ctx, uid1); err != nil {
+			t.Fatalf("Delete uid1: %v", err)
+		}
+		if err := repos.IngestedFiles.Delete(ctx, uid1); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("Delete uid1 second time err = %v, want ErrNotFound", err)
+		}
+
+		// Cascade delete when catalog_items row is removed
+		if _, err := db.SQL().ExecContext(ctx, db.Rebind(`DELETE FROM catalog_items WHERE id = ?`), show.ID); err != nil {
+			t.Fatalf("delete show: %v", err)
+		}
+		existsAfter, err := repos.IngestedFiles.Exists(ctx, uid2)
+		if err != nil || existsAfter {
+			t.Fatalf("expected cascade delete of ingested_files, got exists=%v err=%v", existsAfter, err)
+		}
+	})
 }

@@ -54,3 +54,17 @@ WHERE NOT EXISTS (
     SELECT 1 FROM cast_members cm WHERE LOWER(cm.name) = LOWER(v.name)
 )
 ON CONFLICT DO NOTHING;
+
+INSERT INTO users (id, username, email, password_hash, avatar, role, privileges, profile, created_at, updated_at)
+SELECT v.id::uuid, v.username, v.email, v.password_hash, NULL, v.role, v.privileges::jsonb, NULL, NOW(), NOW()
+FROM (VALUES 
+    ('01900000-0000-7000-8200-000000000001', 'floxflix', 'hello@floxflix.io', '$2a$10$ITlTigClbukf6e0TugmBueVB0USHCVdA9z5bM9kRsD5ORQ3nJOSWO', 'admin', '["read", "write", "update", "delete", "manage"]')
+) AS v(id, username, email, password_hash, role, privileges)
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE LOWER(users.email) = LOWER(v.email)
+)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO viewers (id, user_id, name, color, pin_hash, max_maturity_rating, preferred_audio_lang, preferred_subtitle_lang, created_at, updated_at) VALUES 
+('01900000-0000-7000-8300-000000000001', '01900000-0000-7000-8200-000000000001', 'User', '#1890ff', NULL, NULL, NULL, NULL, NOW(), NOW())
+ON CONFLICT DO NOTHING;

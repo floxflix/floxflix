@@ -10,23 +10,29 @@ import (
 
 // Repositories groups every domain repository backed by a shared *database.DB.
 type Repositories struct {
-	Users   UserRepository
-	Viewers ViewerRepository
-	Tokens  TokenRepository
-	Genres  GenreRepository
-	Cast    CastRepository
-	Catalog CatalogRepository
+	Users          UserRepository
+	Viewers        ViewerRepository
+	Tokens         TokenRepository
+	Genres         GenreRepository
+	Cast           CastRepository
+	Catalog        CatalogRepository
+	ConversionJobs ConversionJobRepository
+	WatchProgress  WatchProgressRepository
+	IngestedFiles  IngestedFileRepository
 }
 
 // New constructs all domain repositories using db.
 func New(db *database.DB) *Repositories {
 	return &Repositories{
-		Users:   NewUserRepository(db),
-		Viewers: NewViewerRepository(db),
-		Tokens:  NewTokenRepository(db),
-		Genres:  NewGenreRepository(db),
-		Cast:    NewCastRepository(db),
-		Catalog: NewCatalogRepository(db),
+		Users:          NewUserRepository(db),
+		Viewers:        NewViewerRepository(db),
+		Tokens:         NewTokenRepository(db),
+		Genres:         NewGenreRepository(db),
+		Cast:           NewCastRepository(db),
+		Catalog:        NewCatalogRepository(db),
+		ConversionJobs: NewConversionJobRepository(db),
+		WatchProgress:  NewWatchProgressRepository(db),
+		IngestedFiles:  NewIngestedFileRepository(db),
 	}
 }
 
@@ -119,4 +125,37 @@ type CatalogRepository interface {
 	UpdateEpisodeMetadata(ctx context.Context, catalogID string, seasonNumber, episodeNumber int, patch EpisodePatch) error
 	MarkMovieReady(ctx context.Context, catalogID, filePath, thumbnailPath string, durationSeconds float64) error
 	MarkEpisodeReady(ctx context.Context, catalogID string, seasonNumber, episodeNumber int, filePath, thumbnailPath string, durationSeconds float64) error
+}
+
+type ConversionJobRepository interface {
+	Enqueue(ctx context.Context, job *models.ConversionJob) error
+	GetByID(ctx context.Context, id string) (*models.ConversionJob, error)
+	List(ctx context.Context, status string) ([]models.ConversionJob, error)
+	ListByCatalogItem(ctx context.Context, catalogID string) ([]models.ConversionJob, error)
+	ClaimNext(ctx context.Context, workerID string) (*models.ConversionJob, error)
+	UpdateProgress(ctx context.Context, id string, progressPercent float64) error
+	MarkCompleted(ctx context.Context, id string, durationSeconds float64, thumbnailPath string) error
+	MarkFailed(ctx context.Context, id string, lastErr string) error
+	Retry(ctx context.Context, id string, lastErr string) (bool, error)
+	Cancel(ctx context.Context, id string) error
+	ResetOrphaned(ctx context.Context, claimedBefore time.Time) (int64, error)
+	DeleteFinished(ctx context.Context, olderThan time.Time) (int64, error)
+}
+
+type WatchProgressRepository interface {
+	Upsert(ctx context.Context, progress *models.WatchProgress) error
+	Get(ctx context.Context, viewerID, catalogID string, seasonNumber, episodeNumber int) (*models.WatchProgress, error)
+	ListByViewerAndCatalog(ctx context.Context, viewerID, catalogID string) ([]models.WatchProgress, error)
+	ListContinueWatching(ctx context.Context, viewerID string, limit int) ([]models.ContinueWatchingItem, error)
+	Delete(ctx context.Context, viewerID, catalogID string, seasonNumber, episodeNumber int) error
+	DeleteByCatalogItem(ctx context.Context, viewerID, catalogID string) error
+	PurgeOlderThan(ctx context.Context, before time.Time) (int64, error)
+}
+
+type IngestedFileRepository interface {
+	Record(ctx context.Context, file *models.IngestedFile) error
+	GetByUniqueID(ctx context.Context, fileUniqueID string) (*models.IngestedFile, error)
+	Exists(ctx context.Context, fileUniqueID string) (bool, error)
+	ListByCatalogItem(ctx context.Context, catalogID string) ([]models.IngestedFile, error)
+	Delete(ctx context.Context, fileUniqueID string) error
 }

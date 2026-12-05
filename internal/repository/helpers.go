@@ -75,11 +75,25 @@ func nullInt(n int) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(n), Valid: true}
 }
 
+func nullIntPtr(p *int) sql.NullInt64 {
+	if p == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(*p), Valid: true}
+}
+
 func nullFloat(f float64) sql.NullFloat64 {
 	if f == 0 {
 		return sql.NullFloat64{}
 	}
 	return sql.NullFloat64{Float64: f, Valid: true}
+}
+
+func nullTimestamp(db *database.DB, t *time.Time) any {
+	if t == nil || t.IsZero() {
+		return nil
+	}
+	return db.Timestamp(*t)
 }
 
 func escapeLike(q string) string {
