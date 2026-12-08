@@ -68,7 +68,12 @@ func main() {
 	defer bgCancel()
 	startTokenCleanup(bgCtx, repos.Tokens)
 
-	q := queue.New(repos.Catalog, cfg)
+	q := queue.New(
+		repos.Catalog,
+		cfg,
+		queue.WithJobRepository(repos.ConversionJobs),
+		queue.WithSettingsRepository(repos.Settings),
+	)
 	q.Start()
 
 	r := chi.NewRouter()
@@ -110,6 +115,7 @@ func main() {
 	handlers.RegisterVideoRoutes(r, repos.Catalog, repos.Tokens, cfg, q)
 	handlers.RegisterGenresRoutes(r, repos.Genres, repos.Tokens, cfg)
 	handlers.RegisterCastRoutes(r, repos.Cast, repos.Tokens, cfg)
+	handlers.RegisterSettingsRoutes(r, repos.Settings, repos.Tokens, cfg)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -132,6 +138,7 @@ func main() {
 
 	log.Println("Shutting down server...")
 	bgCancel()
+	q.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {

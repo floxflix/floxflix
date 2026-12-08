@@ -6,17 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/floxflix/floxflix/internal/config"
+	"github.com/floxflix/floxflix/internal/models"
 	"github.com/floxflix/floxflix/internal/repository"
 	"github.com/floxflix/floxflix/internal/storage"
 )
@@ -28,9 +27,11 @@ const (
 	StatusProcessing JobStatus = "processing"
 	StatusCompleted  JobStatus = "completed"
 	StatusFailed     JobStatus = "failed"
+	StatusCancelled  JobStatus = "cancelled"
 )
 
 type Job struct {
+	ID              string     `json:"id,omitempty"`
 	UUID            string     `json:"uuid"`
 	InputPath       string     `json:"input_path"`
 	OutputDir       string     `json:"output_dir"`
@@ -41,32 +42,100 @@ type Job struct {
 	Season          int        `json:"season,omitempty"`
 	Episode         int        `json:"episode,omitempty"`
 	Status          JobStatus  `json:"status"`
+	ProgressPercent float64    `json:"progress_percent,omitempty"`
+	Attempts        int        `json:"attempts,omitempty"`
+	MaxAttempts     int        `json:"max_attempts,omitempty"`
+	Source          string     `json:"source,omitempty"`
+	WorkerID        string     `json:"worker_id,omitempty"`
 	Error           string     `json:"error,omitempty"`
 	QueuedAt        time.Time  `json:"queued_at"`
 	CompletedAt     *time.Time `json:"completed_at,omitempty"`
 }
 
-type ConversionQueue struct {
-	mu      sync.Mutex
-	jobs    []Job
-	running bool
-	catalog repository.CatalogRepository
-	cfg     *config.Config
+// Option customizes a ConversionQueue created with New.
+type Option func(*ConversionQueue)
+
+// WithJobRepository backs the queue with the persistent conversion_jobs table.
+func WithJobRepository(repo repository.ConversionJobRepository) Option {
+	return func(q *ConversionQueue) {
+		q.jobRepo = repo
+	}
 }
 
-func New(catalog repository.CatalogRepository, cfg *config.Config) *ConversionQueue {
-	return &ConversionQueue{
-		catalog: catalog,
-		cfg:     cfg,
+// WithSettingsRepository loads runtime FFmpeg & canCopy settings from app_settings.
+func WithSettingsRepository(repo repository.SettingsRepository) Option {
+	return func(q *ConversionQueue) {
+		q.settingsRepo = repo
+	}
+}
+
+// WithWorkerID overrides the worker identifier recorded when claiming jobs.
+func WithWorkerID(id string) Option {
+	return func(q *ConversionQueue) {
+		if id != "" {
+			q.workerID = id
+		}
+	}
+}
+
+type ConversionQueue struct {
+	mu           sync.Mutex
+	jobs         []Job // in-memory fallback when jobRepo is nil
+	running      bool
+	stopCh       chan struct{}
+	wakeCh       chan struct{}
+	catalog      repository.CatalogRepository
+	jobRepo      repository.ConversionJobRepository
+	settingsRepo repository.SettingsRepository
+	workerID     string
+	cfg          *config.Config
+}
+
+func New(catalog repository.CatalogRepository, cfg *config.Config, opts ...Option) *ConversionQueue {
+	hostname, _ := os.Hostname()
+	if hostname == "" {
+		hostname = "worker"
+	}
+	q := &ConversionQueue{
+		catalog:  catalog,
+		cfg:      cfg,
+		workerID: fmt.Sprintf("%s-%d", hostname, os.Getpid()),
+		wakeCh:   make(chan struct{}, 1),
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(q)
+		}
+	}
+	return q
+}
+
+func (q *ConversionQueue) signalWake() {
+	select {
+	case q.wakeCh <- struct{}{}:
+	default:
 	}
 }
 
 func (q *ConversionQueue) Add(job Job) {
+	if q.jobRepo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		modelJob := toModelConversionJob(job)
+		if err := q.jobRepo.Enqueue(ctx, modelJob); err != nil {
+			log.Printf("Failed to persist conversion job for %s: %v", job.UUID, err)
+			return
+		}
+		q.signalWake()
+		return
+	}
+
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	job.Status = StatusPending
-	job.QueuedAt = time.Now()
+	job.QueuedAt = time.Now().UTC()
 	q.jobs = append(q.jobs, job)
+	q.mu.Unlock()
+	q.signalWake()
 }
 
 func (q *ConversionQueue) Start() {
@@ -76,17 +145,63 @@ func (q *ConversionQueue) Start() {
 		return
 	}
 	q.running = true
+	q.stopCh = make(chan struct{})
+	stopCh := q.stopCh
 	q.mu.Unlock()
 
-	go q.processLoop()
+	if q.jobRepo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if n, err := q.jobRepo.ResetOrphaned(ctx, time.Time{}); err != nil {
+			log.Printf("Failed to reset orphaned conversion jobs on startup: %v", err)
+		} else if n > 0 {
+			log.Printf("Reset %d orphaned conversion job(s) back to pending", n)
+		}
+		cancel()
+	}
+
+	go q.processLoop(stopCh)
+}
+
+// Stop signals the background worker loop to exit cleanly.
+func (q *ConversionQueue) Stop() {
+	q.mu.Lock()
+	if !q.running {
+		q.mu.Unlock()
+		return
+	}
+	q.running = false
+	close(q.stopCh)
+	q.mu.Unlock()
 }
 
 func (q *ConversionQueue) Info() map[string]any {
 	q.mu.Lock()
-	defer q.mu.Unlock()
+	running := q.running
+	q.mu.Unlock()
 
-	pending, processing, completed, failed := 0, 0, 0, 0
-	for _, j := range q.jobs {
+	var jobs []Job
+	if q.jobRepo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		rows, err := q.jobRepo.List(ctx, "")
+		if err != nil {
+			log.Printf("Failed to list conversion jobs: %v", err)
+			jobs = []Job{}
+		} else {
+			jobs = make([]Job, len(rows))
+			for i := range rows {
+				jobs[i] = fromModelConversionJob(rows[i])
+			}
+		}
+	} else {
+		q.mu.Lock()
+		jobs = make([]Job, len(q.jobs))
+		copy(jobs, q.jobs)
+		q.mu.Unlock()
+	}
+
+	pending, processing, completed, failed, cancelled := 0, 0, 0, 0, 0
+	for _, j := range jobs {
 		switch j.Status {
 		case StatusPending:
 			pending++
@@ -96,28 +211,42 @@ func (q *ConversionQueue) Info() map[string]any {
 			completed++
 		case StatusFailed:
 			failed++
+		case StatusCancelled:
+			cancelled++
 		}
 	}
 
 	return map[string]any{
-		"running":    q.running,
-		"total":      len(q.jobs),
+		"running":    running,
+		"total":      len(jobs),
 		"pending":    pending,
 		"processing": processing,
 		"completed":  completed,
 		"failed":     failed,
-		"jobs":       q.jobs,
+		"cancelled":  cancelled,
+		"jobs":       jobs,
 	}
 }
 
 func (q *ConversionQueue) Cleanup() int {
+	if q.jobRepo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		n, err := q.jobRepo.DeleteFinished(ctx, time.Time{})
+		if err != nil {
+			log.Printf("Failed to clean up finished conversion jobs: %v", err)
+			return 0
+		}
+		return int(n)
+	}
+
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
 	var remaining []Job
 	removed := 0
 	for _, j := range q.jobs {
-		if j.Status == StatusCompleted || j.Status == StatusFailed {
+		if j.Status == StatusCompleted || j.Status == StatusFailed || j.Status == StatusCancelled {
 			removed++
 		} else {
 			remaining = append(remaining, j)
@@ -127,28 +256,71 @@ func (q *ConversionQueue) Cleanup() int {
 	return removed
 }
 
-func (q *ConversionQueue) processLoop() {
+func (q *ConversionQueue) processLoop(stopCh <-chan struct{}) {
 	for {
+		select {
+		case <-stopCh:
+			return
+		default:
+		}
+
+		if q.jobRepo != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			claimed, err := q.jobRepo.ClaimNext(ctx, q.workerID)
+			cancel()
+			if err != nil {
+				if !errors.Is(err, repository.ErrNotFound) {
+					log.Printf("Conversion queue claim error: %v", err)
+				}
+				if !q.waitOrStop(stopCh, 2*time.Second) {
+					return
+				}
+				continue
+			}
+
+			job := fromModelConversionJob(*claimed)
+			procErr := q.processJob(&job)
+
+			doneCtx, doneCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if procErr != nil {
+				if requeued, rErr := q.jobRepo.Retry(doneCtx, job.ID, procErr.Error()); rErr != nil {
+					log.Printf("Failed to record job failure for %s: %v", job.ID, rErr)
+				} else if requeued {
+					log.Printf("Requeued conversion job %s (attempt %d/%d) after error: %v", job.ID, job.Attempts, job.MaxAttempts, procErr)
+				}
+			} else {
+				if cErr := q.jobRepo.MarkCompleted(doneCtx, job.ID, job.DurationSeconds, job.ThumbailPath); cErr != nil {
+					log.Printf("Failed to mark job %s completed: %v", job.ID, cErr)
+				}
+			}
+			doneCancel()
+			continue
+		}
+
+		// In-memory fallback loop
 		q.mu.Lock()
 		var job *Job
 		for i := range q.jobs {
 			if q.jobs[i].Status == StatusPending {
 				q.jobs[i].Status = StatusProcessing
-				job = &q.jobs[i]
+				cp := q.jobs[i]
+				job = &cp
 				break
 			}
 		}
 		q.mu.Unlock()
 
 		if job == nil {
-			time.Sleep(2 * time.Second)
+			if !q.waitOrStop(stopCh, 2*time.Second) {
+				return
+			}
 			continue
 		}
 
 		err := q.processJob(job)
 
 		q.mu.Lock()
-		now := time.Now()
+		now := time.Now().UTC()
 		for i := range q.jobs {
 			// One catalog item can have several jobs queued at once (an episode
 			// per POST, or a whole season), so the UUID alone does not identify
@@ -159,6 +331,8 @@ func (q *ConversionQueue) processLoop() {
 					q.jobs[i].Error = err.Error()
 				} else {
 					q.jobs[i].Status = StatusCompleted
+					q.jobs[i].DurationSeconds = job.DurationSeconds
+					q.jobs[i].ThumbailPath = job.ThumbailPath
 				}
 				q.jobs[i].CompletedAt = &now
 				break
@@ -166,6 +340,79 @@ func (q *ConversionQueue) processLoop() {
 		}
 		q.mu.Unlock()
 	}
+}
+
+func (q *ConversionQueue) waitOrStop(stopCh <-chan struct{}, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-stopCh:
+		return false
+	case <-q.wakeCh:
+		return true
+	case <-timer.C:
+		return true
+	}
+}
+
+func toModelConversionJob(j Job) *models.ConversionJob {
+	mj := &models.ConversionJob{
+		ID:              j.ID,
+		CatalogItemID:   j.UUID,
+		ContentType:     j.ContentType,
+		InputPath:       j.InputPath,
+		OutputDir:       j.OutputDir,
+		OutputName:      j.OutputName,
+		ThumbnailPath:   j.ThumbailPath,
+		DurationSeconds: j.DurationSeconds,
+		Status:          string(j.Status),
+		ProgressPercent: j.ProgressPercent,
+		Attempts:        j.Attempts,
+		MaxAttempts:     j.MaxAttempts,
+		LastError:       j.Error,
+		Source:          j.Source,
+		WorkerID:        j.WorkerID,
+		QueuedAt:        j.QueuedAt,
+		CompletedAt:     j.CompletedAt,
+	}
+	if j.Season > 0 {
+		s := j.Season
+		mj.SeasonNumber = &s
+	}
+	if j.Episode > 0 {
+		e := j.Episode
+		mj.EpisodeNumber = &e
+	}
+	return mj
+}
+
+func fromModelConversionJob(m models.ConversionJob) Job {
+	j := Job{
+		ID:              m.ID,
+		UUID:            m.CatalogItemID,
+		InputPath:       m.InputPath,
+		OutputDir:       m.OutputDir,
+		OutputName:      m.OutputName,
+		ContentType:     m.ContentType,
+		ThumbailPath:    m.ThumbnailPath,
+		DurationSeconds: m.DurationSeconds,
+		Status:          JobStatus(m.Status),
+		ProgressPercent: m.ProgressPercent,
+		Attempts:        m.Attempts,
+		MaxAttempts:     m.MaxAttempts,
+		Source:          m.Source,
+		WorkerID:        m.WorkerID,
+		Error:           m.LastError,
+		QueuedAt:        m.QueuedAt,
+		CompletedAt:     m.CompletedAt,
+	}
+	if m.SeasonNumber != nil {
+		j.Season = *m.SeasonNumber
+	}
+	if m.EpisodeNumber != nil {
+		j.Episode = *m.EpisodeNumber
+	}
+	return j
 }
 
 // thumbnailSeekOffset picks ~10% into the title so the frame is past
@@ -213,6 +460,12 @@ func thumbnailFFmpegArgs(inputPath, thumbnailPath string, duration time.Duration
 func (q *ConversionQueue) processJob(job *Job) error {
 	log.Printf("Processing conversion for %s: %s", job.UUID, job.InputPath)
 
+	// Snapshot effective FFmpeg config for this job so live UI edits do not
+	// mutate in-flight conversions.
+	cfgCtx, cfgCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ffCfg, _, _ := ResolveFFmpegConfig(cfgCtx, q.settingsRepo, q.cfg)
+	cfgCancel()
+
 	fullPath := storage.Resolve(q.cfg.UploadFolder, job.OutputDir)
 
 	if err := os.MkdirAll(fullPath, 0755); err != nil {
@@ -228,56 +481,10 @@ func (q *ConversionQueue) processJob(job *Job) error {
 	}
 	job.ThumbailPath = filepath.Join(job.OutputDir, storage.ThumbnailName)
 
-	outputPath := filepath.Join(fullPath, storage.PlaylistFile(job.OutputName))
-	segmentTime := fmt.Sprintf("%d", q.cfg.HLSSegmentTime)
-	listSize := fmt.Sprintf("%d", q.cfg.HLSListSize)
+	canCopyVideo := isSafeToCopyVideo(job.InputPath, info, ffCfg)
+	canCopyAudio := isSafeToCopyAudio(info, ffCfg)
 
-	canCopyVideo := isSafeToCopyVideo(job.InputPath, info, q.cfg.HLSSegmentTime)
-
-	videoArgs := []string{
-		"-c:v", "libx264",
-		"-preset", "veryfast",
-		"-crf", "23",
-		"-pix_fmt", "yuv420p",
-		"-sc_threshold", "0",
-		"-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%d)", q.cfg.HLSSegmentTime),
-	}
-
-	if canCopyVideo {
-		videoArgs = []string{"-c:v", "copy"}
-		if q.cfg.HLSSegmentType == "mpegts" {
-			videoArgs = append(videoArgs, "-bsf:v", "h264_mp4toannexb")
-		}
-	}
-
-	audioArgs := []string{"-c:a", "aac", "-b:a", "128k", "-ac", "2"}
-	if info.AudioCodec == "aac" {
-		audioArgs = []string{"-c:a", "copy"}
-
-		if q.cfg.HLSSegmentType == "fmp4" {
-			audioArgs = append(audioArgs, "-bsf:a", "aac_adtstoasc")
-		}
-	}
-
-	args := []string{
-		"-y", "-hide_banner", "-loglevel", "error",
-		"-i", job.InputPath,
-		"-map", "0:v:0",
-		"-map", "0:a:0?", // '?' avoids error when source has no audio stream
-	}
-	args = append(args, videoArgs...)
-	args = append(args, audioArgs...)
-
-	args = append(args,
-		"-f", "hls",
-		"-hls_time", segmentTime,
-		"-hls_list_size", listSize,
-		"-hls_segment_type", q.cfg.HLSSegmentType,
-		"-hls_flags", "independent_segments",
-		"-hls_segment_filename", filepath.Join(fullPath, storage.SegmentPattern(job.OutputName, q.segmentExt())),
-		outputPath,
-	)
-
+	args := BuildFFmpegArgs(ffCfg, job.InputPath, fullPath, job.OutputName, info, canCopyVideo, canCopyAudio)
 	cmd := exec.Command("ffmpeg", args...)
 
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -287,6 +494,7 @@ func (q *ConversionQueue) processJob(job *Job) error {
 		return fmt.Errorf("ffmpeg conversion failed: %w, output: %s", err, ffmpegErrorTail(out))
 	}
 
+	outputPath := filepath.Join(fullPath, storage.PlaylistFile(job.OutputName))
 	job.DurationSeconds = info.Duration.Seconds()
 	if job.DurationSeconds <= 0 {
 		if secs, err := PlaylistDurationSeconds(outputPath); err != nil {
@@ -296,21 +504,16 @@ func (q *ConversionQueue) processJob(job *Job) error {
 		}
 	}
 
-	// Remove original file
-	os.Remove(job.InputPath)
+	// Remove original file unless keep_source is enabled.
+	if !ffCfg.Pipeline.KeepSource {
+		os.Remove(job.InputPath)
+	}
 
 	// Update catalog status
 	q.updateCatalogStatus(job)
 
-	log.Printf("Conversion completed for %s", job.UUID)
+	log.Printf("Conversion completed for %s (copyVideo=%v, copyAudio=%v, mode=%s)", job.UUID, canCopyVideo, canCopyAudio, ffCfg.VideoCopy.Mode)
 	return nil
-}
-
-func (q *ConversionQueue) segmentExt() string {
-	if q.cfg.HLSSegmentType == "fmp4" {
-		return "m4s"
-	}
-	return "ts"
 }
 
 func (q *ConversionQueue) updateCatalogStatus(job *Job) {
@@ -338,50 +541,6 @@ func (q *ConversionQueue) updateCatalogStatus(job *Job) {
 	} else if err != nil {
 		log.Printf("catalog update failed for %s S%dE%d: %v", job.UUID, job.Season, job.Episode, err)
 	}
-}
-
-// isSafeToCopyVideo strictly verifies that an H.264 stream meets all HLS & MSE compatibility requirements.
-func isSafeToCopyVideo(inputPath string, info mediaInfo, hlsSegmentTime int) bool {
-
-	if info.VideoCodec != "h264" || info.PixFmt != "yuv420p" {
-		return false
-	}
-
-	if info.FieldOrder != "" && info.FieldOrder != "progressive" {
-		return false
-	}
-
-	allowedProfiles := map[string]bool{
-		"Baseline":             true,
-		"Constrained Baseline": true,
-		"Main":                 true,
-		"High":                 true,
-	}
-
-	if !allowedProfiles[info.VideoProfile] || info.Level > 42 {
-		return false
-	}
-
-	x264Header := extractX264Header(inputPath)
-	if x264Header == "" {
-		return false
-	}
-
-	if !strings.Contains(x264Header, "vbv_maxrate=") || !strings.Contains(x264Header, "vbv_bufsize=") {
-		return false
-	}
-
-	if strings.Contains(x264Header, "open_gop=1") || strings.Contains(x264Header, "interlaced=1") {
-		return false
-	}
-
-	keyint := parseIntOption(x264Header, `keyint=(\d+)`)
-	if keyint <= 0 || info.FrameRate <= 0 {
-		return false
-	}
-
-	maxAllowedKeyint := int(math.Ceil(info.FrameRate * float64(hlsSegmentTime)))
-	return keyint <= maxAllowedKeyint
 }
 
 // extractX264Header scans the initial bytes of the file for the x264 encoder options string.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -163,4 +164,38 @@ func extractToken(r *http.Request, cookieName string) string {
 func GetClaims(r *http.Request) *TokenClaims {
 	claims, _ := r.Context().Value(ClaimsKey).(*TokenClaims)
 	return claims
+}
+
+func RequirePrivilege(allowed ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := GetClaims(r)
+			if claims == nil {
+				utils.Error(w, http.StatusUnauthorized, "Authentication required")
+				return
+			}
+
+			if HasAnyPrivilege(claims, allowed...) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			utils.Error(w, http.StatusForbidden, "Insufficient privileges")
+		})
+	}
+}
+
+func HasAnyPrivilege(claims *TokenClaims, allowed ...string) bool {
+	if strings.EqualFold(claims.Role, "admin") {
+		return true
+	}
+	if slices.Contains(claims.Privileges, "*") || slices.Contains(claims.Privileges, "manage") {
+		return true
+	}
+	for _, p := range allowed {
+		if slices.Contains(claims.Privileges, p) {
+			return true
+		}
+	}
+	return false
 }

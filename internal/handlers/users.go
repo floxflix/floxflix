@@ -18,11 +18,11 @@ import (
 func RegisterUserRoutes(r chi.Router, users repository.UserRepository, tokens repository.TokenRepository, cfg *config.Config) {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
-		r.Get("/v1/api/users", handleListUsers(users))
-		r.Get("/v1/api/users/{id}", handleGetUser(users))
-		r.Post("/v1/api/users", handleCreateUser(users))
-		r.Put("/v1/api/users/{id}", handleUpdateUser(users))
-		r.Delete("/v1/api/users/{id}", handleDeleteUser(users))
+		r.With(middleware.RequirePrivilege("read", "user:read", "user:*")).Get("/v1/api/users", handleListUsers(users))
+		r.With(middleware.RequirePrivilege("read", "user:read", "user:*")).Get("/v1/api/users/{id}", handleGetUser(users))
+		r.With(middleware.RequirePrivilege("write", "user:write", "user:*")).Post("/v1/api/users", handleCreateUser(users))
+		r.With(middleware.RequirePrivilege("update", "user:update", "user:*")).Put("/v1/api/users/{id}", handleUpdateUser(users))
+		r.With(middleware.RequirePrivilege("delete", "user:delete", "user:*")).Delete("/v1/api/users/{id}", handleDeleteUser(users))
 	})
 }
 

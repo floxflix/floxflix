@@ -18,11 +18,11 @@ import (
 func RegisterGenresRoutes(r chi.Router, genres repository.GenreRepository, tokens repository.TokenRepository, cfg *config.Config) {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
-		r.Get("/v1/api/genres", handleListGenres(genres))
-		r.Get("/v1/api/genres/{id}", handleGetGenre(genres))
-		r.Post("/v1/api/genres", handleCreateGenre(genres))
-		r.Put("/v1/api/genres/{id}", handleUpdateGenre(genres))
-		r.Delete("/v1/api/genres/{id}", handleDeleteGenre(genres))
+		r.With(middleware.RequirePrivilege("read", "genres:read", "genres:*")).Get("/v1/api/genres", handleListGenres(genres))
+		r.With(middleware.RequirePrivilege("read", "genres:read", "genres:*")).Get("/v1/api/genres/{id}", handleGetGenre(genres))
+		r.With(middleware.RequirePrivilege("write", "genres:write", "genres:*")).Post("/v1/api/genres", handleCreateGenre(genres))
+		r.With(middleware.RequirePrivilege("update", "genres:update", "genres:*")).Put("/v1/api/genres/{id}", handleUpdateGenre(genres))
+		r.With(middleware.RequirePrivilege("delete", "genres:delete", "genres:*")).Delete("/v1/api/genres/{id}", handleDeleteGenre(genres))
 	})
 	r.Get("/v1/api/bot/genres", handleListGenres(genres))
 }

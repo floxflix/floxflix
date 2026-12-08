@@ -19,6 +19,7 @@ type Repositories struct {
 	ConversionJobs ConversionJobRepository
 	WatchProgress  WatchProgressRepository
 	IngestedFiles  IngestedFileRepository
+	Settings       SettingsRepository
 }
 
 // New constructs all domain repositories using db.
@@ -33,6 +34,7 @@ func New(db *database.DB) *Repositories {
 		ConversionJobs: NewConversionJobRepository(db),
 		WatchProgress:  NewWatchProgressRepository(db),
 		IngestedFiles:  NewIngestedFileRepository(db),
+		Settings:       NewSettingsRepository(db),
 	}
 }
 
@@ -158,4 +160,10 @@ type IngestedFileRepository interface {
 	Exists(ctx context.Context, fileUniqueID string) (bool, error)
 	ListByCatalogItem(ctx context.Context, catalogID string) ([]models.IngestedFile, error)
 	Delete(ctx context.Context, fileUniqueID string) error
+}
+
+type SettingsRepository interface {
+	Get(ctx context.Context, key string) (*models.AppSetting, error)
+	Upsert(ctx context.Context, setting *models.AppSetting) error
+	Delete(ctx context.Context, key string) error
 }

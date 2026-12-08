@@ -1,7 +1,7 @@
 # Roadmap — UI-Configurable FFmpeg, `canCopy` & Adaptive Streaming (Phase 3)
 
 **Goal:** Let administrators configure FFmpeg from the Admin UI — tuning `canCopy` strictness (Smart TV compatibility vs. fast remuxing), toggling Adaptive Bitrate Streaming (ABR) on or off, managing subtitles/multi-audio/HDR tonemapping, and adjusting transcoding & HLS packaging — persisted in the database with live effect on new conversion jobs and zero container restarts.  
-**Status:** Proposal / Phase 3 planned.  
+**Status:** Phase 3A–3C implemented (DB + queue/policy + Settings API) · Phase 3D (Admin UI) & Phase 3E (ABR pipeline execution) pending.  
 **Related:** [`RELATIONAL_DATABASE_DESIGN.md`](RELATIONAL_DATABASE_DESIGN.md) · [`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md) · [`PERMISSIONS_ROADMAP.md`](PERMISSIONS_ROADMAP.md)
 
 ---

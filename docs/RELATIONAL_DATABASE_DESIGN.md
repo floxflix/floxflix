@@ -1,6 +1,6 @@
 # Relational Database Design (PostgreSQL & SQLite)
 
-**Status:** Phase 1 & Phase 2 schema/repositories implemented (`internal/database/` + `internal/repository/`) · Phase 3 planned  
+**Status:** Phase 1, Phase 2 & Phase 3 (`app_settings`) schema/repositories implemented (`internal/database/` + `internal/repository/`)  
 **Related:** [`EMBEDDED_DATABASE_ROADMAP.md`](EMBEDDED_DATABASE_ROADMAP.md) · [`WATCH_PROGRESS_ROADMAP.md`](WATCH_PROGRESS_ROADMAP.md) · [`TELEGRAM_INGEST_ROADMAP.md`](TELEGRAM_INGEST_ROADMAP.md) · [`AUTH_AND_MEDIA_SECURITY_ROADMAP.md`](AUTH_AND_MEDIA_SECURITY_ROADMAP.md) · [`PERMISSIONS_ROADMAP.md`](PERMISSIONS_ROADMAP.md) · [`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md) · [`FFMPEG_CONFIG_ROADMAP.md`](FFMPEG_CONFIG_ROADMAP.md)
 
 This document defines FloxFlix's relational schema targeting **PostgreSQL** (`jackc/pgx/v5`) for production / multi-replica deployments, with 1-to-1 structural parity for **SQLite** (`modernc.org/sqlite`) in embedded / standalone mode.

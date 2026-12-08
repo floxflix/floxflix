@@ -152,13 +152,7 @@ func conversionJobs(cfg *config.Config, item models.CatalogItem) ([]queue.Job, e
 }
 
 func RegisterVideoRoutes(r chi.Router, catalog repository.CatalogRepository, tokens repository.TokenRepository, cfg *config.Config, q *queue.ConversionQueue) {
-	// Public routes
-	r.Get("/v1/api/videos", handleListVideos(catalog))
-	r.Get("/v1/api/videos/{vtype}/list", handleListVideosByType(catalog))
-	r.Get("/v1/api/videos/{id}/details", handleGetVideoDetails(catalog))
-	r.Get("/v1/api/videos/{id}/season/{season}", handleGetVideoBySeason(catalog))
-	r.Get("/v1/api/videos/image/*", handleBgImage(cfg))
-	r.Get("/v1/api/videos/stream/*", handleStream(cfg))
+	// Bot routes
 	r.Post("/v1/api/bot/videos", handleCreateVideo(catalog, cfg, q))
 	r.Post("/v1/api/bot/videos/{id}/new-episode", handleCreateEpisode(catalog, cfg, q))
 	r.Get("/v1/api/bot/titles", handleListVideosByTitle(catalog))
@@ -166,14 +160,21 @@ func RegisterVideoRoutes(r chi.Router, catalog repository.CatalogRepository, tok
 	// Protected routes
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
-		r.Post("/v1/api/videos", handleCreateVideo(catalog, cfg, q))
-		r.Post("/v1/api/videos/upload", handleUploadVideo(catalog, cfg, q))
-		r.Post("/v1/api/videos/{id}/new-episode", handleCreateEpisode(catalog, cfg, q))
-		r.Put("/v1/api/videos/{id}/new-episode", handleAddEpisode(catalog, cfg, q))
-		r.Put("/v1/api/videos/{uuid}/season/{season}/episode/{episode}", handleUpdateVideoBySeasonAndEpisode(catalog))
-		r.Get("/v1/api/videos/queue/info", handleQueueInfo(q))
-		r.Post("/v1/api/videos/queue/start", handleQueueStart(q))
-		r.Post("/v1/api/videos/queue/cleanup", handleQueueCleanup(q))
+		r.With(middleware.RequirePrivilege("read", "catalog:read", "catalog:*")).Get("/v1/api/videos/{vtype}/list", handleListVideosByType(catalog))
+		r.With(middleware.RequirePrivilege("read", "catalog:read", "catalog:*")).Get("/v1/api/videos/{id}/details", handleGetVideoDetails(catalog))
+		r.With(middleware.RequirePrivilege("read", "catalog:read", "catalog:*")).Get("/v1/api/videos/{id}/season/{season}", handleGetVideoBySeason(catalog))
+		r.With(middleware.RequirePrivilege("read", "catalog:read", "catalog:*")).Get("/v1/api/videos/image/*", handleBgImage(cfg))
+		r.With(middleware.RequirePrivilege("read", "catalog:read", "catalog:*")).Get("/v1/api/videos/stream/*", handleStream(cfg))
+		r.With(middleware.RequirePrivilege("read", "catalog:read", "catalog:*")).Get("/v1/api/videos", handleListVideos(catalog))
+		r.With(middleware.RequirePrivilege("read", "catalog:read", "catalog:*")).Get("/v1/api/videos/queue/info", handleQueueInfo(q))
+		r.With(middleware.RequirePrivilege("write", "catalog:write", "catalog:*")).Post("/v1/api/videos", handleCreateVideo(catalog, cfg, q))
+		r.With(middleware.RequirePrivilege("write", "catalog:write", "catalog:*")).Post("/v1/api/videos/upload", handleUploadVideo(catalog, cfg, q))
+		r.With(middleware.RequirePrivilege("write", "catalog:write", "catalog:*")).Post("/v1/api/videos/{id}/new-episode", handleCreateEpisode(catalog, cfg, q))
+		r.With(middleware.RequirePrivilege("write", "catalog:write", "catalog:*")).Post("/v1/api/videos/queue/start", handleQueueStart(q))
+		r.With(middleware.RequirePrivilege("write", "catalog:write", "catalog:*")).Post("/v1/api/videos/queue/cleanup", handleQueueCleanup(q))
+		r.With(middleware.RequirePrivilege("update", "catalog:update", "catalog:*")).Put("/v1/api/videos/{id}/new-episode", handleAddEpisode(catalog, cfg, q))
+		r.With(middleware.RequirePrivilege("update", "catalog:update", "catalog:*")).Put("/v1/api/videos/{uuid}/season/{season}/episode/{episode}", handleUpdateVideoBySeasonAndEpisode(catalog))
+
 	})
 }
 
@@ -891,20 +892,17 @@ func handleQueueInfo(q *queue.ConversionQueue) http.HandlerFunc {
 		info := q.Info()
 		// Sanitize: strip absolute paths and truncate error messages to prevent
 		// leaking host filesystem layout or raw ffmpeg output to authenticated users.
-		if jobs, ok := info["jobs"].([]any); ok {
-			for _, j := range jobs {
-				if job, ok := j.(map[string]any); ok {
-					if v, ok := job["input_path"].(string); ok {
-						job["input_path"] = filepath.Base(v)
-					}
-					if v, ok := job["output_dir"].(string); ok {
-						job["output_dir"] = filepath.Base(v)
-					}
-					if v, ok := job["error"].(string); ok && len(v) > 200 {
-						job["error"] = v[:200] + "...(truncated)"
-					}
+		if jobs, ok := info["jobs"].([]queue.Job); ok {
+			sanitized := make([]queue.Job, len(jobs))
+			for i, job := range jobs {
+				job.InputPath = filepath.Base(job.InputPath)
+				job.OutputDir = filepath.Base(job.OutputDir)
+				if len(job.Error) > 200 {
+					job.Error = job.Error[:200] + "...(truncated)"
 				}
+				sanitized[i] = job
 			}
+			info["jobs"] = sanitized
 		}
 		utils.Success(w, http.StatusOK, info)
 	}

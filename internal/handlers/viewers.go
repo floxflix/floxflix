@@ -17,11 +17,11 @@ import (
 func RegisterViewerRoutes(r chi.Router, viewers repository.ViewerRepository, tokens repository.TokenRepository, cfg *config.Config) {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
-		r.Get("/v1/api/viewers", handleListViewers(viewers))
-		r.Get("/v1/api/viewers/{uuid}", handleGetViewer(viewers))
-		r.Post("/v1/api/viewers", handleCreateViewer(viewers))
-		r.Put("/v1/api/viewers/{uuid}", handleUpdateViewer(viewers))
-		r.Delete("/v1/api/viewers/{uuid}", handleDeleteViewer(viewers))
+		r.With(middleware.RequirePrivilege("read", "viewer:read", "viewer:*")).Get("/v1/api/viewers", handleListViewers(viewers))
+		r.With(middleware.RequirePrivilege("read", "viewer:read", "viewer:*")).Get("/v1/api/viewers/{uuid}", handleGetViewer(viewers))
+		r.With(middleware.RequirePrivilege("write", "viewer:write", "viewer:*")).Post("/v1/api/viewers", handleCreateViewer(viewers))
+		r.With(middleware.RequirePrivilege("update", "viewer:update", "viewer:*")).Put("/v1/api/viewers/{uuid}", handleUpdateViewer(viewers))
+		r.With(middleware.RequirePrivilege("delete", "viewer:delete", "viewer:*")).Delete("/v1/api/viewers/{uuid}", handleDeleteViewer(viewers))
 	})
 }
 

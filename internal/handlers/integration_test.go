@@ -34,7 +34,12 @@ func TestAPI_EndToEndSQLite(t *testing.T) {
 		CookieSecure:    false,
 		CookieSameSite:  http.SameSiteLaxMode,
 	}
-	q := queue.New(repos.Catalog, cfg)
+	q := queue.New(
+		repos.Catalog,
+		cfg,
+		queue.WithJobRepository(repos.ConversionJobs),
+		queue.WithSettingsRepository(repos.Settings),
+	)
 
 	r := chi.NewRouter()
 	RegisterHealthRoutes(r, db)
@@ -44,6 +49,7 @@ func TestAPI_EndToEndSQLite(t *testing.T) {
 	RegisterVideoRoutes(r, repos.Catalog, repos.Tokens, cfg, q)
 	RegisterGenresRoutes(r, repos.Genres, repos.Tokens, cfg)
 	RegisterCastRoutes(r, repos.Cast, repos.Tokens, cfg)
+	RegisterSettingsRoutes(r, repos.Settings, repos.Tokens, cfg)
 
 	// 1. Readiness probe
 	rec := httptest.NewRecorder()
@@ -52,8 +58,8 @@ func TestAPI_EndToEndSQLite(t *testing.T) {
 		t.Fatalf("GET /healthz/ready = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
 	}
 
-	// 2. Register user (creates default viewer atomically)
-	regBody := `{"username":"elvis","password":"strongpassword","email":"elvis@example.com"}`
+	// 2. Register admin user (creates default viewer atomically)
+	regBody := `{"username":"elvis","password":"strongpassword","email":"elvis@example.com","role":"admin"}`
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/api/auth/register", bytes.NewBufferString(regBody)))
 	if rec.Code != http.StatusCreated {
@@ -102,6 +108,7 @@ func TestAPI_EndToEndSQLite(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
 
 	req = httptest.NewRequest(http.MethodGet, "/v1/api/videos/"+created.ID+"/details", nil)
+	req.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

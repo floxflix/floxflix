@@ -18,11 +18,11 @@ import (
 func RegisterCastRoutes(r chi.Router, cast repository.CastRepository, tokens repository.TokenRepository, cfg *config.Config) {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.JWTAuth(cfg.JWTSecret, tokens))
-		r.Get("/v1/api/cast", handleListCast(cast))
-		r.Get("/v1/api/cast/{id}", handleGetCast(cast))
-		r.Post("/v1/api/cast", handleCreateCast(cast))
-		r.Put("/v1/api/cast/{id}", handleUpdateCast(cast))
-		r.Delete("/v1/api/cast/{id}", handleDeleteCast(cast))
+		r.With(middleware.RequirePrivilege("read", "cast:read", "cast:*")).Get("/v1/api/cast", handleListCast(cast))
+		r.With(middleware.RequirePrivilege("read", "cast:read", "cast:*")).Get("/v1/api/cast/{id}", handleGetCast(cast))
+		r.With(middleware.RequirePrivilege("write", "cast:write", "cast:*")).Post("/v1/api/cast", handleCreateCast(cast))
+		r.With(middleware.RequirePrivilege("update", "cast:update", "cast:*")).Put("/v1/api/cast/{id}", handleUpdateCast(cast))
+		r.With(middleware.RequirePrivilege("delete", "cast:delete", "cast:*")).Delete("/v1/api/cast/{id}", handleDeleteCast(cast))
 	})
 }
 

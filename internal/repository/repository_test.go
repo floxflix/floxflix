@@ -818,4 +818,71 @@ func runConformance(t *testing.T, open func(t *testing.T) (*database.DB, *reposi
 			t.Fatalf("expected cascade delete of ingested_files, got exists=%v err=%v", existsAfter, err)
 		}
 	})
+
+	t.Run("AppSettingsLifecycle", func(t *testing.T) {
+		_, repos := open(t)
+		ctx := context.Background()
+
+		key := "test_setting_" + repository.NewID()
+		if _, err := repos.Settings.Get(ctx, key); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("Get(missing) err = %v, want ErrNotFound", err)
+		}
+
+		uid := repository.NewID()
+		admin := &models.User{
+			ID:       uid,
+			UUID:     uid,
+			Username: "settings_admin_" + uid[:8],
+			Email:    "settings_admin_" + uid[:8] + "@example.com",
+			Password: "pw",
+			Role:     "admin",
+		}
+		if err := repos.Users.CreateWithDefaultViewer(ctx, admin, nil); err != nil {
+			t.Fatalf("Create admin: %v", err)
+		}
+
+		s := &models.AppSetting{
+			Key:       key,
+			Value:     []byte(`{"mode":"balanced","crf":21}`),
+			UpdatedBy: uid,
+		}
+		if err := repos.Settings.Upsert(ctx, s); err != nil {
+			t.Fatalf("Upsert #1: %v", err)
+		}
+
+		got, err := repos.Settings.Get(ctx, key)
+		if err != nil {
+			t.Fatalf("Get #1: %v", err)
+		}
+		if got.Key != key || got.UpdatedBy != uid || len(got.Value) == 0 {
+			t.Fatalf("unexpected setting #1: %+v", got)
+		}
+
+		// Update existing key
+		s.Value = []byte(`{"mode":"permissive","crf":24}`)
+		s.UpdatedAt = time.Now().UTC().Add(time.Minute)
+		if err := repos.Settings.Upsert(ctx, s); err != nil {
+			t.Fatalf("Upsert #2: %v", err)
+		}
+		got2, err := repos.Settings.Get(ctx, key)
+		if err != nil || string(got2.Value) == string([]byte(`{"mode":"balanced","crf":21}`)) {
+			t.Fatalf("Get #2 = (%+v, %v)", got2, err)
+		}
+
+		// Deleting user sets updated_by = NULL (ON DELETE SET NULL) without deleting setting
+		if err := repos.Users.Delete(ctx, uid); err != nil {
+			t.Fatalf("Delete user: %v", err)
+		}
+		gotAfterUserDel, err := repos.Settings.Get(ctx, key)
+		if err != nil || gotAfterUserDel.UpdatedBy != "" {
+			t.Fatalf("setting after user delete = (%+v, %v), want UpdatedBy empty", gotAfterUserDel, err)
+		}
+
+		if err := repos.Settings.Delete(ctx, key); err != nil {
+			t.Fatalf("Delete setting: %v", err)
+		}
+		if err := repos.Settings.Delete(ctx, key); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("Delete setting twice err = %v, want ErrNotFound", err)
+		}
+	})
 }
