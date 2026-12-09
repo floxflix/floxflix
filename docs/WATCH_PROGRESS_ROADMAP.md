@@ -4,7 +4,7 @@
 another device, press play, and land where you left off — with a "Continue Watching" row that puts the
 right thing first.
 
-Status: proposal / not implemented.
+Status: **Phase 0 & Phase 1 persistence implemented; API & UI pending.** `duration_seconds` is probed via `ffprobe` and persisted on catalog items/episodes (§2 / Phase 0.1), and the `watch_progress` SQL table + `WatchProgressRepository` (including Continue Watching queries) shipped in Phase 2 (`003_phase2_tables.sql`). Remaining: server-side viewer identity/PIN verification (#30), HTTP write/read endpoints, and player integration (#31, #32).
 
 The viewer-profile scaffolding is already built: `models.Viewer` with names, colours and PINs, a profile
 picker, and a player that already fires the events this feature needs. What's missing is that **nothing

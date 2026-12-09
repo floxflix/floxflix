@@ -4,7 +4,7 @@
 an assumption about who can reach it. Today FloxFlix authenticates *some* requests, authorizes none of
 them, and serves the entire media library to anyone who can open the port.
 
-Status: proposal / not implemented.
+Status: **partially implemented** — Phase 0 security fixes (`JWT_SECRET_KEY` enforcement, `JWTAuth` token-type separation, `os.OpenRoot` + relative paths, `COOKIE_SECURE`/`COOKIE_SAMESITE`, authenticated & sanitized `/queue/info`, `RequirePrivilege` across all routes) and Phase 1 (cookie/JWT auth on catalog, `/stream/*`, and `/image/*`) have shipped. Remaining: `ALLOW_REGISTRATION` gate, refresh-token JTI revocation, CSRF/Origin checks, viewer PIN verification, and login rate limiting.
 
 Unlike the [Telegram](TELEGRAM_INGEST_ROADMAP.md) and [all-in-one image](ALL_IN_ONE_IMAGE_ROADMAP.md)
 roadmaps, most of this document is not new features — it is **defects that exist in `main` right now**.
@@ -16,11 +16,11 @@ Phase 0 should be read as a bug list.
 
 | | Today |
 | --- | --- |
-| Authentication | JWT (HS256), access + refresh, `token_blacklist` for logout. Passwords bcrypt-hashed. Solid. |
-| Authorization | **None.** `Role` and `Privileges` ride in every token and are never read by any handler. |
-| Registration | **Open to the public**, and a registered user can do everything an admin can. |
-| Media access | **Unauthenticated.** Catalog, streams, posters and the job queue are all public. |
-| Viewer PINs | Hashed on write, **never verified** — neither server nor UI checks them. |
+| Authentication | JWT (HS256), access + refresh (`token_type` enforced separately), `token_blacklist` for logout, configurable `ACCESS_TOKEN_TTL`/`REFRESH_TOKEN_TTL` & `COOKIE_SECURE`/`COOKIE_SAMESITE`. Passwords bcrypt-hashed. Refresh token rotation reissues cookies but does not yet revoke the old refresh JTI. |
+| Authorization | **Implemented.** `middleware.RequirePrivilege` / `HasAnyPrivilege` enforces scoped `module:action` / `module:*` (plus legacy flat & `admin`/`*`) on all protected routes, returning `403`. |
+| Registration | **Open to the public** (`ALLOW_REGISTRATION` gate still pending), though newly registered users only receive `"read"` privilege. Default admin is seeded in `002_seed_defaults.sql`. |
+| Media access | **Authenticated.** Catalog reads, `/v1/api/videos/stream/*`, `/v1/api/videos/image/*`, and `/v1/api/videos/queue/info` all require JWT + privilege, with `os.OpenRoot` confinement and relative paths. |
+| Viewer PINs | Hashed on write, **never verified** — neither server nor UI checks them yet. |
 
 The parts that were built carefully (bcrypt via `internal/utils/hash.go`, JTI blacklisting, refresh-token
 separation, hashed viewer PINs) make the gaps more surprising, not less: the pieces are there, they're

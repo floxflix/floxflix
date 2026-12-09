@@ -4,7 +4,7 @@
 package — a bitrate ladder behind a master playlist, every audio track selectable, and subtitles that
 survive ingestion instead of being silently discarded.
 
-Status: proposal / not implemented.
+Status: **Phase 0 mostly implemented + config/UI landed; ABR execution pending.** Phase 0 fixes (§0.1 VOD playlist type, §0.2 GOP/keyint-aware `isSafeToCopyVideo` in `internal/queue/policy.go`, §0.3 MP3-in-fMP4 re-encode, §0.5 10% thumbnail seek, §0.6 truncated FFmpeg error tails) and the DB-backed `FFmpegConfig` schema + Admin UI ([`FFMPEG_CONFIG_ROADMAP.md`](FFMPEG_CONFIG_ROADMAP.md) Phases 3A–3D) are shipped. Remaining: §0.4 HDR tonemapping, multi-rendition ABR ladder execution (`master.m3u8`), subtitle extraction, multi-audio tracks, and hardware acceleration (Phase 3E).
 
 Everything here lives in `internal/queue/queue.go` (`processJob`, ~70 lines of ffmpeg argument
 assembly) plus the catalog model and the player's track menus.

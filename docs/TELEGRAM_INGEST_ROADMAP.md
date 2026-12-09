@@ -7,8 +7,10 @@ touching the server by hand.
 Status: **partially implemented, across two repositories.** The bot is a standalone service
 ([`floxflix-telegram-bot`](https://github.com/floxflix/floxflix-telegram-bot)) that writes into the shared
 `uploads` volume and registers what it saved through the `/v1/api/bot/*` routes. Uploading a file,
-collecting metadata and publishing it to the catalog work end to end. Queue persistence, duplicate
-protection, progress reporting and the hardening in §3 do not.
+collecting metadata, publishing to the catalog, and persisting conversion jobs in SQL (`conversion_jobs` +
+`queue.WithJobRepository`) work end to end. Duplicate-file persistence (`ingested_files` +
+`IngestedFileRepository`) is implemented in the database layer, while bot-route dedupe wiring, progress
+reporting, and the hardening in §3 remain pending.
 
 ---
 
@@ -22,8 +24,8 @@ protection, progress reporting and the hardening in §3 do not.
 | Shared storage | `videos-pvc` mounted in both deployments (`k8s/deployment.yaml`, bot `k8s/deployment-telegram-bot.yaml`) | working |
 | Bot API token / allowlist | `FLOXFLIX_ALLOWED_USER_IDS` (numeric Telegram IDs) | working, all-or-nothing |
 | Edit / replace / delete existing items | — | **not implemented**, create-only — tracked in the bot repo's [`ROADMAP.md`](https://github.com/floxflix/floxflix-telegram-bot/blob/main/ROADMAP.md) |
-| Persisted conversion queue | `internal/queue/queue.go` (`jobs []Job`) | **not done**, in memory |
-| Duplicate protection, free-space check, progress, `/status` `/queue` `/cancel` | — | **not done** |
+| Persisted conversion queue | `conversion_jobs` table + `ConversionJobRepository` + `queue.WithJobRepository` | **implemented** (SQL-backed with atomic claiming, retries, and orphan recovery) |
+| Duplicate protection, free-space check, progress, `/status` `/queue` `/cancel` | `ingested_files` table + `IngestedFileRepository` implemented | **partially done** (DB layer ready; API/bot wiring pending) |
 
 The flow is no longer "the API reaches into Telegram". It is two processes and one volume:
 

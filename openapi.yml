@@ -7,8 +7,10 @@ info:
     streams.
 
     Unless a path says otherwise, every media path in a request or response is
-    relative to `UPLOAD_FOLDER`.
-  version: 1.0.2
+    relative to `UPLOAD_FOLDER`. Protected routes enforce JWT authentication
+    plus scoped `module:action` / `module:*` (or `admin` / `*` / legacy flat)
+    privileges, returning `403` on insufficient permissions.
+  version: 2.0.1
   contact:
     name: FloxFlix
 servers:
@@ -24,6 +26,11 @@ tags:
   - name: Queue
   - name: Genres
   - name: Cast
+  - name: Settings
+    description: |
+      Runtime application settings persisted in `app_settings` (currently
+      FFmpeg transcoding and `canCopy` stream-copy policy). Requires `admin`
+      role or `settings:read` / `settings:manage` privilege.
   - name: UI
   - name: Bot
     description: |
@@ -411,7 +418,6 @@ paths:
     get:
       tags: [Videos]
       summary: List the entire catalog
-      security: []
       responses:
         '200':
           description: Catalog items
@@ -421,6 +427,10 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/CatalogItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       tags: [Videos]
       summary: Create a catalog entry without uploading a file
@@ -446,7 +456,6 @@ paths:
     get:
       tags: [Videos]
       summary: List catalog by type with pagination
-      security: []
       parameters:
         - name: vtype
           in: path
@@ -486,12 +495,15 @@ paths:
                     $ref: '#/components/schemas/Pagination'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /v1/api/videos/{id}/details:
     get:
       tags: [Videos]
       summary: Get full details of a catalog item by UUID
-      security: []
       parameters:
         - name: id
           in: path
@@ -506,6 +518,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CatalogItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -513,7 +529,6 @@ paths:
     get:
       tags: [Videos]
       summary: List episodes for a TV show season
-      security: []
       parameters:
         - name: id
           in: path
@@ -537,6 +552,10 @@ paths:
                   $ref: '#/components/schemas/Episode'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -547,8 +566,8 @@ paths:
       description: |
         `path` is the relative path inside `UPLOAD_FOLDER`. The handler sets the
         right Content-Type for `.m3u8`, `.ts`, `.m4s` and `.mp4` and refuses any
-        path that escapes the upload root.
-      security: []
+        path that escapes the upload root. Requires JWT authentication (`access_token`
+        cookie or Bearer token) and catalog read privilege.
       parameters:
         - name: path
           in: path
@@ -565,6 +584,10 @@ paths:
             video/mp4: {}
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -576,8 +599,8 @@ paths:
         `path` is the relative path inside `UPLOAD_FOLDER`, as stored in a
         catalog item's `bg_image`. Paths that escape the upload root are
         rejected. An explicit image Content-Type is set for `.jpg`, `.jpeg` and
-        `.png`; other extensions are served with Go's sniffed type.
-      security: []
+        `.png`; other extensions are served with Go's sniffed type. Requires JWT
+        authentication and catalog read privilege.
       parameters:
         - name: path
           in: path
@@ -592,6 +615,10 @@ paths:
             image/png: {}
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1125,6 +1152,104 @@ paths:
                 items:
                   $ref: '#/components/schemas/Genre'
 
+  /v1/api/settings/ffmpeg:
+    get:
+      tags: [Settings]
+      summary: Get effective FFmpeg transcoding configuration
+      description: |
+        Returns the effective `ffmpeg_config` (from `app_settings` when saved,
+        otherwise environment/built-in defaults), preset definitions, and
+        rendered FFmpeg command preview. Requires `admin` role or
+        `settings:read` / `settings:manage` privilege.
+      responses:
+        '200':
+          description: Effective FFmpeg settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FFmpegSettingsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Settings]
+      summary: Update and persist FFmpeg transcoding configuration
+      description: |
+        Validates the configuration against server allowlists, persists it
+        under `app_settings['ffmpeg_config']`, and returns the saved effective
+        config, presets, and preview. Takes effect on new conversion jobs
+        without restarting the server. Requires `admin` role or
+        `settings:manage` privilege.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FFmpegConfig'
+      responses:
+        '200':
+          description: Saved FFmpeg settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FFmpegSettingsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/api/settings/ffmpeg/reset:
+    post:
+      tags: [Settings]
+      summary: Reset FFmpeg configuration to defaults
+      description: |
+        Deletes the `app_settings['ffmpeg_config']` override so the server
+        reverts to `HLS_*` environment variables and built-in `strict` defaults.
+        Requires `admin` role or `settings:manage` privilege.
+      responses:
+        '200':
+          description: Reset to default FFmpeg settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FFmpegSettingsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/api/settings/ffmpeg/preview:
+    post:
+      tags: [Settings]
+      summary: Validate a draft FFmpeg configuration and preview commands
+      description: |
+        Dry-runs normalization and allowlist validation on a draft
+        `FFmpegConfig` and returns the rendered copy/transcode FFmpeg command
+        templates without persisting changes. Requires `admin` role or
+        `settings:read` / `settings:manage` privilege.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FFmpegConfig'
+      responses:
+        '200':
+          description: Validated config and command preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FFmpegPreviewResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1178,6 +1303,12 @@ components:
             $ref: '#/components/schemas/Error'
     Unauthorized:
       description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Forbidden (insufficient privileges)
       content:
         application/json:
           schema:
@@ -1634,3 +1765,259 @@ components:
         total_pages:
           type: integer
           format: int64
+
+    VideoCopyConfig:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [strict, balanced, permissive, always, never, custom]
+        allowed_codecs:
+          type: array
+          items:
+            type: string
+            enum: [h264, hevc]
+        allowed_pix_fmts:
+          type: array
+          items:
+            type: string
+            enum: [yuv420p, yuv420p10le]
+        require_progressive:
+          type: boolean
+        allowed_profiles:
+          type: array
+          items:
+            type: string
+        max_level:
+          type: integer
+        require_x264_header:
+          type: boolean
+        require_vbv:
+          type: boolean
+        reject_open_gop:
+          type: boolean
+        enforce_keyint:
+          type: boolean
+        max_keyint_multiplier:
+          type: number
+
+    AudioCopyConfig:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [copy_compatible, never]
+        allowed_codecs:
+          type: array
+          items:
+            type: string
+            enum: [aac, mp3, ac3, eac3]
+        max_channels:
+          type: integer
+          enum: [0, 1, 2, 6, 8]
+
+    VideoEncodeConfig:
+      type: object
+      properties:
+        codec:
+          type: string
+          enum: [libx264, h264_nvenc, h264_vaapi, h264_qsv, h264_videotoolbox]
+        hwaccel:
+          type: string
+          enum: [none, vaapi, nvenc, qsv, videotoolbox]
+        preset:
+          type: string
+          enum: [ultrafast, superfast, veryfast, faster, fast, medium, slow, slower, veryslow]
+        crf:
+          type: integer
+          minimum: 14
+          maximum: 35
+        pix_fmt:
+          type: string
+          enum: [yuv420p]
+        profile:
+          type: string
+          enum: ['', baseline, main, high]
+        level:
+          type: string
+          enum: ['', '3.1', '4.0', '4.1', '4.2', '5.0', '5.1']
+        maxrate:
+          type: string
+          example: 5M
+        bufsize:
+          type: string
+          example: 10M
+        force_keyframes:
+          type: boolean
+        tonemap_hdr:
+          type: boolean
+        threads:
+          type: integer
+          minimum: 0
+          maximum: 64
+
+    AudioEncodeConfig:
+      type: object
+      properties:
+        codec:
+          type: string
+          enum: [aac]
+        bitrate:
+          type: string
+          enum: [64k, 96k, 128k, 160k, 192k, 256k, 320k]
+        channels:
+          type: integer
+          enum: [0, 1, 2, 6]
+        map_all_tracks:
+          type: boolean
+        surround_passthrough:
+          type: boolean
+
+    SubtitlesConfig:
+      type: object
+      properties:
+        extract_text:
+          type: boolean
+        pickup_sidecar:
+          type: boolean
+        image_subtitle_policy:
+          type: string
+          enum: [skip_warn, ignore]
+
+    ABRRung:
+      type: object
+      properties:
+        name:
+          type: string
+          example: 1080p
+        height:
+          type: integer
+          enum: [2160, 1440, 1080, 720, 480, 360]
+        video_bitrate:
+          type: string
+          example: 5000k
+        audio_bitrate:
+          type: string
+          enum: [64k, 96k, 128k, 160k, 192k, 256k, 320k]
+
+    AdaptiveStreamingConfig:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        never_upscale:
+          type: boolean
+        allow_source_rung_copy:
+          type: boolean
+        rungs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ABRRung'
+
+    HLSConfig:
+      type: object
+      properties:
+        segment_time:
+          type: integer
+          minimum: 2
+          maximum: 30
+        segment_type:
+          type: string
+          enum: [fmp4, mpegts]
+        playlist_type:
+          type: string
+          enum: [vod, event]
+        list_size:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        independent_segments:
+          type: boolean
+
+    PipelineConfig:
+      type: object
+      properties:
+        keep_source:
+          type: boolean
+
+    FFmpegConfig:
+      type: object
+      properties:
+        video_copy:
+          $ref: '#/components/schemas/VideoCopyConfig'
+        audio_copy:
+          $ref: '#/components/schemas/AudioCopyConfig'
+        video_encode:
+          $ref: '#/components/schemas/VideoEncodeConfig'
+        audio_encode:
+          $ref: '#/components/schemas/AudioEncodeConfig'
+        subtitles:
+          $ref: '#/components/schemas/SubtitlesConfig'
+        adaptive_streaming:
+          $ref: '#/components/schemas/AdaptiveStreamingConfig'
+        hls:
+          $ref: '#/components/schemas/HLSConfig'
+        pipeline:
+          $ref: '#/components/schemas/PipelineConfig'
+
+    VideoCopyPresetInfo:
+      type: object
+      properties:
+        mode:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        config:
+          $ref: '#/components/schemas/VideoCopyConfig'
+
+    FFmpegPreview:
+      type: object
+      properties:
+        copy_command:
+          type: string
+        transcode_command:
+          type: string
+        adaptive_streaming_enabled:
+          type: boolean
+        adaptive_ladder_summary:
+          type: array
+          items:
+            type: string
+        notes:
+          type: array
+          items:
+            type: string
+
+    FFmpegSettingsResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        config:
+          $ref: '#/components/schemas/FFmpegConfig'
+        source:
+          type: string
+          enum: [database, default]
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+          format: uuid
+        presets:
+          type: array
+          items:
+            $ref: '#/components/schemas/VideoCopyPresetInfo'
+        preview:
+          $ref: '#/components/schemas/FFmpegPreview'
+
+    FFmpegPreviewResponse:
+      type: object
+      properties:
+        config:
+          $ref: '#/components/schemas/FFmpegConfig'
+        preview:
+          $ref: '#/components/schemas/FFmpegPreview'

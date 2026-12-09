@@ -5,6 +5,50 @@ All notable changes to FloxFlix are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-08
+
+### Added
+
+- **Phase 2 relational tables, models, and repositories (`003_phase2_tables.sql`):**
+  - Added `conversion_jobs`, `watch_progress`, and `ingested_files` migrations
+    for both PostgreSQL and SQLite, along with `ConversionJobRepository`,
+    `WatchProgressRepository`, and `IngestedFileRepository` plus conformance tests.
+- **Persistent conversion queue:** `ConversionQueue` now accepts
+  `queue.WithJobRepository(repos.ConversionJobs)` for SQL-backed job enqueueing,
+  atomic claiming, automatic retries, orphan job recovery, and cleanup.
+- **Runtime FFmpeg settings & configurable `canCopy` policy (`004_app_settings.sql`):**
+  - Added `app_settings` table (PostgreSQL & SQLite), `SettingsRepository`,
+    strongly-typed `models.FFmpegConfig` with allowlist validation, and
+    `internal/queue/policy.go`.
+  - Added `/v1/api/settings/ffmpeg` endpoints (`GET`, `PUT`, `POST /reset`,
+    `POST /preview`) protected by admin / `settings:read` / `settings:manage`
+    privileges, with handler and policy unit tests.
+  - Supports `video_copy.mode` presets (`strict`, `balanced`, `permissive`,
+    `always`, `never`, `custom`), `audio_copy` limits, encoding options, HLS
+    settings (including `-hls_playlist_type vod`), `keep_source`, and persisted
+    Adaptive Bitrate Streaming / subtitle configuration. ([#13])
+- **Route-level privilege enforcement:** added `middleware.RequirePrivilege` and
+  `middleware.HasAnyPrivilege` (`403 Forbidden`) and applied scoped
+  `module:action` / `module:*` (plus legacy flat and `admin` / `*`) checks
+  across all API route groups (`videos`, `users`, `viewers`, `genres`, `cast`,
+  and `settings`). ([#4])
+- **Phase 3 roadmap documentation:** added `docs/FFMPEG_CONFIG_ROADMAP.md` and
+  `docs/PERMISSIONS_ROADMAP.md`.
+
+### Changed
+
+- **Catalog and media routes now require authentication:** `GET /v1/api/videos`,
+  `/v1/api/videos/{vtype}/list`, `/v1/api/videos/{id}/details`,
+  `/v1/api/videos/{id}/season/{season}`, `/v1/api/videos/stream/*`, and
+  `/v1/api/videos/image/*` now require JWT authentication and read privilege
+  (`read`, `catalog:read`, or `catalog:*`).
+- **Default seed migration (`002_seed_defaults.sql`):** fresh databases now also
+  seed an initial `admin` user (`floxflix`) and default viewer profile alongside
+  the default genres and cast members.
+- **Web UI updated to `v1.1.1`:** bundled admin dashboard updates, viewers CRUD,
+  FFmpeg transcoding settings page, scoped permissions UI, and cookie-authenticated
+  HLS playback with automatic 401 refresh.
+
 ## [2.0.0] - 2026-11-28
 
 MongoDB is replaced with a pluggable SQL persistence layer supporting
@@ -308,17 +352,20 @@ migration.
 - `handleAddEpisode` no longer mishandles episodes added to an existing show.
 - `duration_seconds` was declared on the catalog model but never written.
 
-[Unreleased]: https://github.com/elvis-segovia/floxflix/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/elvis-segovia/floxflix/compare/v1.0.4...v2.0.0
-[1.0.4]: https://github.com/elvis-segovia/floxflix/compare/v1.0.3...v1.0.4
-[1.0.3]: https://github.com/elvis-segovia/floxflix/compare/v1.0.2...v1.0.3
-[1.0.2]: https://github.com/elvis-segovia/floxflix/compare/v1.0.1...v1.0.2
-[1.0.1]: https://github.com/elvis-segovia/floxflix/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/elvis-segovia/floxflix/releases/tag/v1.0.0
-[#1]: https://github.com/elvis-segovia/floxflix/issues/1
-[#2]: https://github.com/elvis-segovia/floxflix/issues/2
-[#6]: https://github.com/elvis-segovia/floxflix/issues/6
-[#9]: https://github.com/elvis-segovia/floxflix/issues/9
-[#10]: https://github.com/elvis-segovia/floxflix/issues/10
-[#11]: https://github.com/elvis-segovia/floxflix/issues/11
-[#37]: https://github.com/elvis-segovia/floxflix/issues/37
+[Unreleased]: https://github.com/floxflix/floxflix/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/floxflix/floxflix/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/floxflix/floxflix/compare/v1.0.4...v2.0.0
+[1.0.4]: https://github.com/floxflix/floxflix/compare/v1.0.3...v1.0.4
+[1.0.3]: https://github.com/floxflix/floxflix/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/floxflix/floxflix/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/floxflix/floxflix/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/floxflix/floxflix/releases/tag/v1.0.0
+[#1]: https://github.com/floxflix/floxflix/issues/1
+[#2]: https://github.com/floxflix/floxflix/issues/2
+[#4]: https://github.com/floxflix/floxflix/issues/4
+[#6]: https://github.com/floxflix/floxflix/issues/6
+[#9]: https://github.com/floxflix/floxflix/issues/9
+[#10]: https://github.com/floxflix/floxflix/issues/10
+[#11]: https://github.com/floxflix/floxflix/issues/11
+[#13]: https://github.com/floxflix/floxflix/issues/13
+[#37]: https://github.com/floxflix/floxflix/issues/37

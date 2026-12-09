@@ -1,23 +1,23 @@
 # Roadmap — UI-Configurable FFmpeg, `canCopy` & Adaptive Streaming (Phase 3)
 
 **Goal:** Let administrators configure FFmpeg from the Admin UI — tuning `canCopy` strictness (Smart TV compatibility vs. fast remuxing), toggling Adaptive Bitrate Streaming (ABR) on or off, managing subtitles/multi-audio/HDR tonemapping, and adjusting transcoding & HLS packaging — persisted in the database with live effect on new conversion jobs and zero container restarts.  
-**Status:** Phase 3A–3C implemented (DB + queue/policy + Settings API) · Phase 3D (Admin UI) & Phase 3E (ABR pipeline execution) pending.  
+**Status:** Phase 3A–3D implemented (DB + queue/policy + Settings API + Admin UI) · Phase 3E (ABR pipeline execution) pending.  
 **Related:** [`RELATIONAL_DATABASE_DESIGN.md`](RELATIONAL_DATABASE_DESIGN.md) · [`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md) · [`PERMISSIONS_ROADMAP.md`](PERMISSIONS_ROADMAP.md)
 
 ---
 
 ## 1. Why This Exists
 
-Today, every decision in `internal/queue/queue.go` is either hardcoded or frozen in environment variables:
+Previously, every decision in `internal/queue/queue.go` was either hardcoded or frozen in environment variables:
 
-- **`isSafeToCopyVideo`** (`internal/queue/queue.go:344-385`) enforces a single ultra-strict Smart TV policy: H.264 + `yuv420p` + progressive + `Baseline/Main/High` ≤ level 4.2 + mandatory `x264 - core` SEI header + `vbv_maxrate`/`vbv_bufsize` + closed GOP + `keyint ≤ ceil(fps × hls_segment_time)`.
+- **`isSafeToCopyVideo`** originally enforced a single ultra-strict Smart TV policy: H.264 + `yuv420p` + progressive + `Baseline/Main/High` ≤ level 4.2 + mandatory `x264 - core` SEI header + `vbv_maxrate`/`vbv_bufsize` + closed GOP + `keyint ≤ ceil(fps × hls_segment_time)`.
   - That is ideal for older Smart TVs (fix #37), **but** rejects files encoded by NVENC, VideoToolbox, QSV, HandBrake without VBV, or slightly longer GOPs — forcing expensive CPU re-encodes even when all household devices are modern browsers/phones/Apple TVs.
   - Conversely, operators with picky TVs may want to **force re-encoding** (`never` copy) or tighten audio/channel limits (e.g., downmix 5.1 AAC to stereo).
-- **Video/audio encoding flags** (`libx264`, `-preset veryfast`, `-crf 23`, `-b:a 128k`, `-ac 2`) are hardcoded in `processJob`.
-- **HLS packaging flags** (`HLS_SEGMENT_TIME`, `HLS_SEGMENT_TYPE`, `HLS_LIST_SIZE`) require editing `.env` and restarting the server.
+- **Video/audio encoding flags** (`libx264`, `-preset veryfast`, `-crf 23`, `-b:a 128k`, `-ac 2`) were hardcoded in `processJob`.
+- **HLS packaging flags** (`HLS_SEGMENT_TIME`, `HLS_SEGMENT_TYPE`, `HLS_LIST_SIZE`) required editing `.env` and restarting the server.
 - **Adaptive Streaming features** ([`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md) — ABR bitrate ladder, subtitle extraction, multi-audio tracks, HDR tonemapping, hardware acceleration, and source retention) have very different CPU/disk trade-offs depending on whether FloxFlix runs on a LAN-only mini-PC or a remote WAN server — making UI toggles essential so admins can enable or disable ABR and related pipeline features without redeploying.
 
-Phase 3 moves these controls into a validated runtime configuration stored in `app_settings` and editable from the React Admin UI.
+Phase 3 moves these controls into a validated runtime configuration stored in `app_settings` (`internal/queue/policy.go`, `internal/models/ffmpeg_config.go`, `internal/handlers/settings.go`) and editable from the React Admin UI (`web/src/pages/admin/settings/`).
 
 ---
 
@@ -212,19 +212,19 @@ Add a **Settings → Transcoding (FFmpeg)** page to the Admin sidebar:
 
 ---
 
-## 6. Suggested Implementation Order
+## 6. Implementation Status
 
-1. **Phase 3A — Persistence (`internal/database/` + `internal/repository/`):**
-   - Add `004_app_settings.sql` for PostgreSQL and SQLite.
-   - Add `models.AppSetting`, `models.FFmpegConfig` (including `AdaptiveStreamingConfig`, `SubtitlesConfig`, etc.), and `SettingsRepository` (`Get`, `Upsert`, `Delete`) with conformance tests in `repository_test.go`.
-2. **Phase 3B — FFmpeg Policy & Queue Wiring (`internal/queue/`):**
-   - Extend `ffprobeOutput`/`mediaInfo` with audio `Channels`, video `Height`, and `ColorTransfer`.
-   - Add `FFmpegConfig` preset resolution, allowlist validator, and `buildFFmpegArgs(cfg, info, ...)` / `isSafeToCopyVideo(inputPath, info, cfg)` + `isSafeToCopyAudio(info, cfg)` (plus `-hls_playlist_type vod` and `keep_source` immediately).
-   - Add table-driven unit tests covering every preset (`strict`, `balanced`, `permissive`, `always`, `never`, `custom`), ABR on/off behavior, and invalid config rejections.
-   - Wire `SettingsRepository` into `ConversionQueue` so each job loads the latest effective config with env/default fallback.
-3. **Phase 3C — HTTP API (`internal/handlers/settings.go`):**
-   - Implement `GET`, `PUT`, `POST /reset`, and `POST /preview` endpoints with admin authz and handler tests.
-4. **Phase 3D — Admin UI (`web/src/pages/admin/settings/`):**
-   - Build the Transcoding Settings page (including the ABR toggle & ladder editor), wire sidebar route, and verify end-to-end persistence and live preview.
-5. **Phase 3E — Adaptive Streaming Pipeline Execution ([`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md)):**
+1. **[x] Phase 3A — Persistence (`internal/database/` + `internal/repository/`):**
+   - Added `004_app_settings.sql` for PostgreSQL and SQLite.
+   - Added `models.AppSetting`, `models.FFmpegConfig` (including `AdaptiveStreamingConfig`, `SubtitlesConfig`, etc.), and `SettingsRepository` (`Get`, `Upsert`, `Delete`) with conformance tests in `repository_test.go`.
+2. **[x] Phase 3B — FFmpeg Policy & Queue Wiring (`internal/queue/`):**
+   - Extended `ffprobeOutput`/`mediaInfo` with audio `Channels`, video `Height`, and `ColorTransfer`.
+   - Added `FFmpegConfig` preset resolution, allowlist validator, and `BuildFFmpegArgs(cfg, ...)` / `isSafeToCopyVideo(inputPath, info, cfg)` + `isSafeToCopyAudio(info, cfg)` (including `-hls_playlist_type vod` and `keep_source`).
+   - Added table-driven unit tests (`internal/queue/policy_test.go`) covering every preset (`strict`, `balanced`, `permissive`, `always`, `never`, `custom`), ABR on/off behavior, and invalid config rejections.
+   - Wired `SettingsRepository` into `ConversionQueue` so each job snapshots the latest effective config with env/default fallback.
+3. **[x] Phase 3C — HTTP API (`internal/handlers/settings.go`):**
+   - Implemented `GET`, `PUT`, `POST /reset`, and `POST /preview` endpoints with admin/settings authz and handler tests (`internal/handlers/settings_test.go`).
+4. **[x] Phase 3D — Admin UI (`web/src/pages/admin/settings/`):**
+   - Built the Transcoding (FFmpeg) Settings page (including preset selector, advanced `canCopy` rules, ABR toggle & ladder editor, and live command preview) and wired it into the Admin sidebar (`web` `v1.1.1`).
+5. **[ ] Phase 3E — Adaptive Streaming Pipeline Execution ([`ADAPTIVE_STREAMING_ROADMAP.md`](ADAPTIVE_STREAMING_ROADMAP.md)):**
    - Wire the `adaptive_streaming.enabled = true` branch (`split`/`scale`/`-var_stream_map`/`master.m3u8`), HDR tonemapping filter, subtitle WebVTT extraction, multi-audio mapping, and HW accel into `processJob`, driven directly by `FFmpegConfig`.

@@ -14,15 +14,16 @@ Self-hosted video streaming server written in Go. It ingests source video files,
 ## Features
 
 - One image, one port: the Go server serves the API and the embedded React UI from the same origin
-- JWT-based authentication with access/refresh tokens delivered as HTTP-only cookies
+- JWT-based authentication with access/refresh tokens delivered as HTTP-only cookies and route-level scoped privilege checks (`module:action`)
 - User and viewer-profile management (Netflix-style multi-profile per account)
 - Movie and TV show catalog with seasons, episodes and rich metadata
 - Genre and cast collections, managed through their own CRUD endpoints
 - Multipart upload for source files with automatic FFmpeg-driven HLS conversion
 - Registration endpoints for files already placed in the upload folder, so an external ingester can hand work to the queue without re-uploading
 - Telegram ingestion through the companion [`floxflix-telegram-bot`](https://github.com/floxflix/floxflix-telegram-bot), which writes into `UPLOAD_FOLDER` and registers each file through `/v1/api/bot/*`
-- Background conversion queue with status, start and cleanup endpoints
-- HLS streaming endpoint serving `.m3u8`, `.ts`, `.m4s` and `.mp4`, plus a poster/background image endpoint
+- SQL-backed persistent conversion queue with status, start, cleanup, retries, and orphan recovery
+- Runtime FFmpeg transcoding & `canCopy` strictness settings persisted in `app_settings` and editable via `/v1/api/settings/ffmpeg` and the Admin UI
+- Authenticated HLS streaming endpoint serving `.m3u8`, `.ts`, `.m4s` and `.mp4`, plus a poster/background image endpoint
 - Health, ping and readiness probes
 - Consistent JSON error responses for unknown paths and unsupported methods
 - Pluggable SQL persistence: embedded SQLite (zero external services) or PostgreSQL (`pgx/v5`)
@@ -43,11 +44,13 @@ cmd/server/          Application entrypoint
 internal/config/     Environment configuration loader
 internal/database/   PostgreSQL & SQLite connection pools, dialects, and embedded SQL migrations
 internal/handlers/   HTTP handlers (auth, users, viewers, videos, genres, cast,
-                     health, runtime config, fallback)
-internal/middleware/ JWT auth, refresh and CORS middleware
-internal/models/     Domain models (User, Viewer, CatalogItem, Genre, Cast, ...)
-internal/queue/      FFmpeg conversion queue
-internal/repository/ Domain repositories (user, viewer, token, genre, cast, catalog)
+                     settings, health, runtime config, fallback)
+internal/middleware/ JWT auth, refresh, RequirePrivilege authorization, and CORS
+internal/models/     Domain models (User, Viewer, CatalogItem, Genre, Cast,
+                     ConversionJob, WatchProgress, IngestedFile, AppSetting, FFmpegConfig)
+internal/queue/      SQL-backed FFmpeg conversion queue and canCopy/transcode policy
+internal/repository/ Domain repositories (user, viewer, token, genre, cast, catalog,
+                     conversion_job, watch_progress, ingested_file, settings)
 internal/storage/    Upload folder layout (paths relative to UPLOAD_FOLDER)
 internal/utils/      JSON helpers, password hashing, etc.
 internal/web/        Embedded SPA assets (go:embed) and static-file handler
@@ -55,8 +58,9 @@ internal/web/        Embedded SPA assets (go:embed) and static-file handler
                                   baked in by the all-in-one Dockerfile
 web/                 UI git submodule (React + Vite)
 docs/                Design and roadmap notes (relational database design,
-                     adaptive streaming, Telegram ingest, auth and media access,
-                     watch progress, all-in-one image, embedded database)
+                     FFmpeg settings, scoped permissions, adaptive streaming,
+                     Telegram ingest, auth and media access, watch progress,
+                     all-in-one image, embedded database)
 .devcontainer/       VS Code dev container (Go, Node, FFmpeg; builds the UI)
 .github/workflows/   GHCR release-images pipeline (runs on v* tags)
 Dockerfile           All-in-one image (UI + API)
@@ -214,8 +218,9 @@ In a fork the names follow the repository: `ghcr.io/<owner>/<repo>` and `ghcr.io
 
 ### First run
 
-On first run there are no users: open `/register` (or `POST /v1/api/auth/register`) to create the first
-account, then log in.
+On first run, embedded SQL migrations automatically seed default genres, cast members, and an initial
+admin account (`floxflix`, with a default viewer profile). You can also register additional accounts
+via `/register` (or `POST /v1/api/auth/register`).
 
 The container runs as non-root UID/GID `10001`. The named `uploads` volume inherits that ownership on
 first start; if you bind-mount an existing host directory instead, make it writable by that UID
@@ -225,17 +230,18 @@ first start; if you bind-mount an existing host directory instead, make it writa
 
 All routes are mounted under the `/v1/api` prefix, except for the health probes which live under `/healthz`. The UI shell is served from `/`, hashed assets from `/assets/*`, and runtime UI configuration from `/config.js`.
 
-| Group     | Prefix                | Auth                     |
-| --------- | --------------------- | ------------------------ |
-| Health    | `/healthz`            | Public                   |
-| Auth      | `/v1/api/auth`        | Mixed (login/register public, others require JWT) |
-| Users     | `/v1/api/users`       | JWT                      |
-| Viewers   | `/v1/api/viewers`     | JWT, scoped to caller    |
-| Videos    | `/v1/api/videos`      | Read public, write JWT   |
-| Genres    | `/v1/api/genres`      | JWT                      |
-| Cast      | `/v1/api/cast`        | JWT                      |
-| Bot       | `/v1/api/bot`         | **None** — see [Bot ingest endpoints](#bot-ingest-endpoints) |
-| UI        | `/`, `/assets/*`, `/config.js` | Public          |
+| Group     | Prefix                     | Auth                                                   |
+| --------- | -------------------------- | ------------------------------------------------------ |
+| Health    | `/healthz`                 | Public                                                 |
+| Auth      | `/v1/api/auth`             | Mixed (login/register public, others require JWT)      |
+| Users     | `/v1/api/users`            | JWT + privilege (`user:*`)                             |
+| Viewers   | `/v1/api/viewers`          | JWT + privilege (`viewer:*`), scoped to caller         |
+| Videos    | `/v1/api/videos`           | JWT + privilege (`catalog:*`) — including stream/image |
+| Genres    | `/v1/api/genres`           | JWT + privilege (`genres:*`)                           |
+| Cast      | `/v1/api/cast`             | JWT + privilege (`cast:*`)                             |
+| Settings  | `/v1/api/settings/ffmpeg`  | JWT + admin or `settings:read` / `settings:manage`     |
+| Bot       | `/v1/api/bot`              | **None** — see [Bot ingest endpoints](#bot-ingest-endpoints) |
+| UI        | `/`, `/assets/*`, `/config.js` | Public                                             |
 
 [`openapi.yml`](./openapi.yml) is the machine-readable contract and covers every route listed above. Open it with any OpenAPI viewer (Swagger UI, Redoc, Stoplight, etc.) to explore endpoints, request bodies and response schemas.
 
@@ -264,11 +270,27 @@ Requests that do not match a route are handled by a router-level fallback instea
 
 Access tokens are rejected on the refresh route and refresh tokens are rejected on protected routes, so the two are not interchangeable.
 
+### Authorization and privileges
+
+Protected API routes enforce privileges via `middleware.RequirePrivilege` (returning `403 Forbidden` when the caller lacks permission). Users with `role: "admin"`, wildcard `"*"`, or legacy `"manage"` bypass per-route checks. Otherwise, the caller's `privileges` array must contain one of the accepted scopes (either a scoped `module:action` / `module:*` or a legacy flat privilege for backwards compatibility):
+
+| Route group | Methods / routes | Accepted privileges |
+| --- | --- | --- |
+| Catalog & media | `GET /v1/api/videos`, `/{vtype}/list`, `/{id}/details`, `/{id}/season/{season}`, `/stream/*`, `/image/*`, `/queue/info` | `read`, `catalog:read`, `catalog:*` |
+| Catalog & queue writes | `POST /v1/api/videos`, `/upload`, `/{id}/new-episode`, `/queue/start`, `/queue/cleanup` | `write`, `catalog:write`, `catalog:*` |
+| Catalog updates | `PUT /v1/api/videos/{id}/new-episode`, `/{uuid}/season/{season}/episode/{episode}` | `update`, `catalog:update`, `catalog:*` |
+| Users | `GET`, `POST`, `PUT`, `DELETE /v1/api/users[/{id}]` | `read`/`write`/`update`/`delete`, `user:<action>`, `user:*` |
+| Viewers | `GET`, `POST`, `PUT`, `DELETE /v1/api/viewers[/{uuid}]` (scoped to caller) | `read`/`write`/`update`/`delete`, `viewer:<action>`, `viewer:*` |
+| Genres | `GET`, `POST`, `PUT`, `DELETE /v1/api/genres[/{id}]` | `read`/`write`/`update`/`delete`, `genres:<action>`, `genres:*` |
+| Cast | `GET`, `POST`, `PUT`, `DELETE /v1/api/cast[/{id}]` | `read`/`write`/`update`/`delete`, `cast:<action>`, `cast:*` |
+| FFmpeg settings | `GET /v1/api/settings/ffmpeg`, `POST .../preview` | `admin` role, `*`, `manage`, `settings:read`, `settings:manage`, `settings:*` |
+| FFmpeg settings writes | `PUT /v1/api/settings/ffmpeg`, `POST .../reset` | `admin` role, `*`, `manage`, `settings:manage`, `settings:*` |
+
 ### Streaming
 
-`GET /v1/api/videos/stream/<path>` serves files from inside `UPLOAD_FOLDER`. The handler sets the appropriate `Content-Type` for HLS playlists and segments and rejects paths that escape the upload directory.
+`GET /v1/api/videos/stream/<path>` requires authentication (`JWTAuth` + catalog read privilege; browsers send the `access_token` cookie automatically on same-origin requests) and serves files from inside `UPLOAD_FOLDER`. The handler sets the appropriate `Content-Type` for HLS playlists and segments and rejects paths that escape the upload directory.
 
-`GET /v1/api/videos/image/<path>` serves posters and background images from the same root, with the same path checks. Both take a path **relative to the upload root** — the value stored in the catalog's `file_path` and `bg_image` fields. Only `.jpg`, `.jpeg` and `.png` get an explicit image `Content-Type`.
+`GET /v1/api/videos/image/<path>` requires the same authentication and serves posters and background images from the same root, with the same path checks. Both take a path **relative to the upload root** — the value stored in the catalog's `file_path` and `bg_image` fields. Only `.jpg`, `.jpeg` and `.png` get an explicit image `Content-Type`.
 
 ### Catalog reads
 
@@ -320,11 +342,22 @@ The file is saved to disk, a catalog entry is created, and a job is pushed onto 
 
 #### Queue control
 
-Queue control endpoints (all require JWT):
+Queue control endpoints (all require JWT + catalog privilege):
 
-- `GET  /v1/api/videos/queue/info` — current queue snapshot, with job paths reduced to their base filename and error messages truncated
+- `GET  /v1/api/videos/queue/info` — current queue snapshot (backed by `conversion_jobs` in SQL), with job paths reduced to their base filename and error messages truncated
 - `POST /v1/api/videos/queue/start` — kick the worker if idle
 - `POST /v1/api/videos/queue/cleanup` — drop completed/failed jobs
+
+### FFmpeg transcoding settings
+
+Transcoding behavior and `canCopy` stream-copy strictness can be configured at runtime without restarting the server (stored under `app_settings['ffmpeg_config']`, falling back to `HLS_*` environment variables and built-in `strict` defaults):
+
+- `GET  /v1/api/settings/ffmpeg` — returns effective config, source (`database` or `default`), preset definitions (`strict`, `balanced`, `permissive`, `always`, `never`), and command preview
+- `PUT  /v1/api/settings/ffmpeg` — validates against strict Go allowlists and persists the config
+- `POST /v1/api/settings/ffmpeg/reset` — deletes the database override and reverts to env/built-in defaults
+- `POST /v1/api/settings/ffmpeg/preview` — validates a draft config and renders copy/transcode FFmpeg commands without saving
+
+Each conversion job snapshots the effective config when it starts so live edits never affect in-flight encodes. See [`docs/FFMPEG_CONFIG_ROADMAP.md`](./docs/FFMPEG_CONFIG_ROADMAP.md) for the full schema and preset details.
 
 ### Bot ingest endpoints
 

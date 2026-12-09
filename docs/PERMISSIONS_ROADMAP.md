@@ -1,7 +1,7 @@
 # Roadmap — Scoped Permissions (`module:action`)
 
 **Goal:** Enforce one privilege model across the Go API and React admin UI without adding extra DB tables or storing brittle UI paths.  
-**Status:** Proposal / not implemented.  
+**Status:** Implemented (backend route enforcement + Admin UI scoped permissions) · follow-up cleanup pending (server-side privilege allowlist validation and `user:*`/`users:*` & `queue:*` alignment).  
 **Related:** [`RELATIONAL_DATABASE_DESIGN.md`](RELATIONAL_DATABASE_DESIGN.md) · [`AUTH_AND_MEDIA_SECURITY_ROADMAP.md`](AUTH_AND_MEDIA_SECURITY_ROADMAP.md)
 
 ---
@@ -15,25 +15,26 @@ Keep `users.privileges` as a `JSONB` (PostgreSQL) / JSON `TEXT` (SQLite) array o
 
 | Module | Actions | Guards |
 | --- | --- | --- |
-| `catalog` | `read`, `write`, `update`, `delete` | Movies, TV shows, episodes, uploads |
+| `catalog` | `read`, `write`, `update`, `delete` | Movies, TV shows, episodes, streams, images, uploads, queue |
+| `viewer` | `read`, `write`, `update`, `delete` | Viewer profiles CRUD (scoped to caller) |
 | `genres` | `read`, `write`, `update`, `delete` | Genres CRUD |
 | `cast` | `read`, `write`, `update`, `delete` | Cast members CRUD |
-| `users` | `read`, `write`, `update`, `delete`, `manage` | Users CRUD, role/privilege edits |
-| `queue` | `read`, `manage` | Conversion queue info & cleanup |
+| `user` / `users` | `read`, `write`, `update`, `delete`, `manage` | Users CRUD, role/privilege edits *(API routes currently check `user:*`; UI defines `users:*`)* |
+| `queue` | `read`, `manage` | Conversion queue info & cleanup *(UI module; API currently reuses `catalog:read` / `catalog:write`)* |
+| `settings` | `read`, `manage` | FFmpeg transcoding & runtime settings (`/v1/api/settings/ffmpeg`) |
 
 ---
 
-## 2. Steps
+## 2. Implementation Status
 
-1. **Backend allowlist & middleware** (`internal/middleware/authz.go`):
-   - Validate `privileges` against the canonical allowlist on user create/update.
-   - Add `RequirePrivilege("module:action")` matching exact scope, `module:*`, or `*` (returns `403`).
-   - Attach middleware to all routes in `internal/handlers/`.
-2. **Migration & seeds**:
-   - Map legacy flat values (`read`, `write`, `update`, `delete`, `manage`) to scoped equivalents (or `*` for existing admins).
-   - Update `002_seed_defaults.sql` admin seed to `["*"]`.
-3. **Frontend gating** (`web/src/constants.tsx`):
-   - Add `requiredPrivilege` to each route/menu item (e.g., `/dashboard/users/add` → `users:write`).
-   - Filter sidebar items, routes, and action buttons using a shared `hasPrivilege(user.privileges, scope)` helper — paths stay in React, never in the DB.
-4. **Admin UI** (`web/src/pages/admin/users/create.tsx`):
-   - Replace the flat privileges multi-select with grouped `module:action` checkboxes plus quick role presets (`Viewer`, `Editor`, `Admin`).
+1. **[x] Backend privilege middleware (`internal/middleware/jwt.go` & `internal/handlers/`):**
+   - Implemented `middleware.RequirePrivilege` and `middleware.HasAnyPrivilege` (returns `403 Forbidden`), supporting `role: "admin"`, `"*"`, legacy `"manage"`, `module:*`, `module:action`, and legacy flat privileges (`read`, `write`, `update`, `delete`) for backwards compatibility.
+   - Attached privilege checks to all protected routes across `videos.go`, `users.go`, `viewers.go`, `genres.go`, `cast.go`, and `settings.go` (including catalog reads, HLS streaming, and image serving).
+2. **[x] Frontend gating (`web/src/utils/privileges.ts`, `web/src/constants.tsx`):**
+   - Added `requiredPrivilege` to admin routes and sidebar items and gated navigation, routes, and actions via `hasPrivilege` / `hasAnyPrivilege` / `canAccessDashboard` (`web` `v1.1.1`).
+3. **[x] Admin UI (`web/src/pages/admin/users/`):**
+   - Replaced flat privileges multi-select with grouped `module:action` checkboxes and role presets (`Member`, `Editor`, `Admin`), with legacy flat-value normalization.
+4. **[ ] Follow-up hardening:**
+   - Validate `privileges` against a canonical Go allowlist on user create/update.
+   - Align `user:*` (backend `users.go`) with `users:*` (UI `privileges.ts`) and split `/v1/api/videos/queue/*` to dedicated `queue:read` / `queue:manage` scopes.
+   - Update `002_seed_defaults.sql` admin seed from flat privileges to `["*"]` (optional; `role: "admin"` and `"manage"` already grant full access).
